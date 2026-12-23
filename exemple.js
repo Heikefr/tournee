@@ -12,10 +12,10 @@ const Exemple = (auj) => {
     + 'Poireau Brocoli Artichaut Épinard Fenouil Céleri Concombre Poivron Tomate Aubergine Betterave Laitue Endive Cresson Persil Basilic Thym Romarin Sauge Menthe Ciboulette Coriandre Safran Vanille Cannelle '
     + 'Muscade Paprika Curcuma Gingembre Réglisse Caramel Nougat Praline Meringue Biscuit Gaufre Brioche Crêpe Croissant Chouquette Macaron').split(' ');
   const etages = ['rdc', '1er étage', '2e étage', '2e étage', '3e étage', '4e étage', '5e étage', '6e étage', '7e étage'];
-  const melange = [['Insuline', 'Médicaments'], ['Pansement'], ['Gouttes yeux'], ['Prise de sang'], ['Toilette'], ['Médicaments'], ['Insuline'], ['Injection']];
+  const melange = [['Insuline', 'Médicaments'], ['Pansement simple'], ['Gouttes yeux'], ['Prise de sang'], ['Toilette'], ['Médicaments'], ['Insuline'], ['Injection']];
   let n = 0;
   const ajoute = (cab, adresse, etage, m, a, plus) => {
-    const p = { id: `exp${n}`, cab, nom: `${n % 5 < 3 ? 'Mme' : 'M.'} ${noms[n % noms.length]}`, adresse, etage: etage || '', avant: '', m, a, duree: 'toujours', du: debut, au: null, savoir: '', soins: melange[n % melange.length].map((x) => ({ n: x, m, a })), ...plus };
+    const p = { id: `exp${n}`, cab, nom: `${n % 5 < 3 ? 'Mme' : 'M.'} ${noms[n % noms.length]}`, adresse, etage: etage || '', avant: '', m, i: false, a, duree: 'toujours', du: debut, au: null, savoir: '', tel: '', jours: [], tard: [], soins: melange[n % melange.length].map((x) => ({ n: x, m, i: false, a })), ...plus };
     n++; e.patients.push(p); return p;
   };
   const immeubles = [['12 allée des Nuages', 4], ['3 allée des Nuages', 6], ['8 impasse de la Lune', 1], ['27 avenue des Comètes', 9], ['41 rue du Soleil', 1], ['5 rue du Tonnerre', 7],
@@ -23,10 +23,15 @@ const Exemple = (auj) => {
   const groupeB = [];
   for (const [adr, nb] of immeubles) for (let i = 0; i < nb; i++) groupeB.push(ajoute('exc2', adr, nb > 1 ? etages[i] : '', true, n % 6 !== 5));
   const pose = (i, x) => Object.assign(groupeB[i], x);
-  pose(0, { avant: '07:30' });
+  const partout = (x) => ({ n: x, m: true, i: true, a: true });
+  // Numéros réservés aux fictions : ils n'appartiennent à personne.
+  pose(0, { avant: '07:30', i: true, tel: '06 39 98 00 01', soins: [partout('Insuline'), { n: 'Pansement simple', m: true, i: false, a: false }] });
+  pose(1, { a: false, soins: [{ n: 'Pansement complexe', m: true, i: false, a: false, r: 2 }] });
   pose(2, { duree: 'jusqu', au: Coeur.plusJours(auj, 16), a: false });
   pose(3, { duree: 'une', du: demain, au: demain, a: false });
-  pose(6, { savoir: 'Sonner deux fois' });
+  pose(6, { savoir: 'Sonner deux fois', tel: '06 39 98 00 02' });
+  pose(13, { i: true, soins: [partout('Insuline')] });
+  pose(20, { jours: [1, 3, 5] });
   pose(10, { savoir: 'Prendre l’escalier B' });
   ajoute('exc2', '14 rue du Tonnerre', '', false, true, { du: demain, duree: 'jusqu', au: Coeur.plusJours(auj, 9) });
   for (let i = 0; i < 14; i++) ajoute('exc1', `${3 + i * 7} rue ${['de la Brume', 'du Givre', 'de l’Aurore', 'de l’Éclipse'][i % 4]}`, '', true, i % 2 === 0);
@@ -36,6 +41,8 @@ const Exemple = (auj) => {
   const matin = ids('m'), aprem = ids('a').reverse();
   Coeur.poseListe(e, hier, 'exc2', 'm', matin);
   Coeur.poseListe(e, hier, 'exc2', 'a', aprem);
+  Coeur.metApart(e, hier, 'exc2', 'm', groupeB[2].id);
+  Coeur.retire(e, hier, 'exc2', 'm', [groupeB[1].id]);   // son pansement se fait 1 jour sur 2
   const t = Coeur.assureTour(e, hier, 'exc2');
   t.prete = true;
   for (const s of Coeur.SLOTS) { t[s].fini = true; for (const x of t[s].liste) Coeur.coche(e, hier, 'exc2', s, x, true); }

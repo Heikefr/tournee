@@ -1,7 +1,9 @@
 'use strict';
 /* Règles de l'appli, sans affichage : dates, ordre des tournées, résumé, sauvegarde. */
 const Coeur = (() => {
-  const SLOTS = ['m', 'a'];
+  const SLOTS = ['m', 'a'];          // les deux tournées : « matin et midi », « soir »
+  const MOMENTS = ['m', 'i', 'a'];   // les passages d'un patient : matin, midi, soir
+  const NOMS = { m: 'matin', i: 'midi', a: 'soir' };
   const JOURS_TOURS = 31;        // détail de travail (ordre, résumé) des journées passées
   const JOURS_HISTORIQUE = 400;  // historique figé des passages : 13 mois
   const JOURS_TERMINES = 90;     // les patients terminés quittent le carnet après ce délai, pas l'historique
@@ -29,6 +31,7 @@ const Coeur = (() => {
     if (CIVILITES.has(n)) return mot;
     return maj(mot.charAt(0)) + '.';
   }).join(' ');
+  const joint = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} et ${l[l.length - 1]}` : l[0] || '');
   const minuscule = (s) => (/^.[a-zà-ÿ' ]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 
   /* ---------- État ---------- */
@@ -38,7 +41,7 @@ const Coeur = (() => {
   const SOINS = ['Insuline', 'Médicaments', 'Gouttes yeux', 'Prise de sang', 'Injection', 'Pansement', 'Toilette', 'Perfusion'];
   const vide = () => ({ v: 1, cabinets: [], patients: [], ordre: {}, choix: {}, tours: {}, reglages: { gps: 'google', rapides: NOTES_RAPIDES.slice(), soins: SOINS.slice() }, hist: { f: [], s: [], j: {} }, sauvegarde: null, modif: null });
   const cleTour = (date, cab) => `${date}|${cab}`;
-  const demi = () => ({ liste: null, retires: [], faits: {}, vus: {}, fini: false, pos: null });
+  const demi = () => ({ liste: null, retires: [], plus: [], faits: {}, vus: {}, fini: false, pos: null });
   const tour = (e, date, cab) => e.tours[cleTour(date, cab)] || null;
   const assureTour = (e, date, cab) => {
     const k = cleTour(date, cab);
@@ -46,9 +49,22 @@ const Coeur = (() => {
     return e.tours[k];
   };
 
-  const actif = (p, date) => p.du <= date && (p.duree === 'toujours' || (!!p.au && date <= p.au));
+  /* Jours de passage : 1 = lundi … 7 = dimanche. Aucun jour choisi = tous les jours. */
+  const JOURS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+  const jourSemaine = (date) => versDate(date).getDay() || 7;
+  const phraseJours = (l) => (l.length ? joint(l.map((n) => JOURS[n - 1])) : 'tous les jours');
+  const actif = (p, date) => p.du <= date && (p.duree === 'toujours' || (!!p.au && date <= p.au))
+    && (p.duree === 'une' || !p.jours || !p.jours.length || p.jours.includes(jourSemaine(date)));
   const termine = (p, date) => p.duree !== 'toujours' && !!p.au && p.au < date;
-  const cleAdresse = (p) => norm(p.adresse) || `sans-adresse ${p.id}`;
+  const prochain = (p, date) => { let d = p.du > date ? p.du : date; for (let i = 0; i < 7; i++, d = plusJours(d, 1)) if (actif(p, d)) return d; return null; };
+  const dernierPassage = (p, date) => p.duree !== 'toujours' && actif(p, date) && !prochain(p, plusJours(date, 1));
+
+  /* Un patient vu matin et midi est deux fois dans la même tournée : chaque ligne est un « passage ».
+     Son numéro est celui du patient, suivi de « .i » pour le midi. */
+  const pidDe = (idPassage) => String(idPassage).replace(/\.i$/, '');
+  const enPassage = (p, slot, quand) => ({ ...p, pid: p.id, id: quand === 'i' ? `${p.id}.i` : p.id, quand, apart: quand === 'i' || (p.tard || []).includes(slot) });
+  /* Le midi (« |i ») et les patients mis à part (« |2 ») forment d'autres passages dans le même immeuble. */
+  const cleAdresse = (p) => { const a = norm(p.adresse); return a ? a + (p.quand === 'i' ? '|i' : p.apart ? '|2' : '') : `sans-adresse ${p.id}`; };
 
   /* Même adresse = même bloc : on regroupe à la place du premier. */
   const regroupe = (liste) => {
@@ -65,17 +81,23 @@ const Coeur = (() => {
     return res;
   };
 
-  /* Pendant la tournée : les patients sans adresse qui se suivent forment un seul arrêt, une simple liste à cocher. */
+  /* Pendant la tournée : les patients sans adresse qui se suivent forment un seul arrêt, une simple liste à cocher.
+     Mis à part et midi au même endroit, l'un après l'autre : un seul arrêt aussi. */
   const arrets = (liste) => {
     const res = [];
     for (const b of blocs(liste)) {
       const d = res[res.length - 1], sans = !norm(b.adresse);
-      if (d && sans && d.sans) { d.patients.push(...b.patients); d.cles.push(b.cle); } else res.push({ ...b, patients: b.patients.slice(), cles: [b.cle], sans });
+      if (d && ((sans && d.sans) || (!sans && d.cle.includes('|') && b.cle.includes('|') && norm(d.adresse) === norm(b.adresse)))) { d.patients.push(...b.patients); d.cles.push(b.cle); } else res.push({ ...b, patients: b.patients.slice(), cles: [b.cle], sans });
     }
     return res;
   };
 
-  const possibles = (e, date, cab, slot) => e.patients.filter((p) => p.cab === cab && p[slot] && actif(p, date));
+  const possibles = (e, date, cab, slot) => {
+    const t = tour(e, date, cab), plus = new Set(t ? t[slot].plus : []);   // ajoutés seulement ce jour-là
+    const l = e.patients.filter((p) => p.cab === cab).map((p) => [p, actif(p, date)]);
+    const ligne = (q) => l.filter(([p, prevu]) => (prevu && p[q]) || plus.has(q === 'i' ? `${p.id}.i` : p.id)).map(([p]) => enPassage(p, slot, q));
+    return slot === 'm' ? [...ligne('m'), ...ligne('i')] : ligne('a');
+  };
 
   /* Liste du jour : ordre du jour s'il existe, sinon dernier ordre connu. Personne n'est oublié en silence. */
   const listeDe = (e, date, cab, slot) => {
@@ -85,7 +107,10 @@ const Coeur = (() => {
     const base = (t && t[slot].liste) || (e.ordre[cab] && e.ordre[cab][slot]) || [];
     const res = [];
     for (const pid of base) if (dispo.has(pid)) { res.push(dispo.get(pid)); dispo.delete(pid); }
-    return regroupe([...res, ...dispo.values()]);
+    // Les nouveaux du matin se rangent avant les passages du midi qui terminent la liste.
+    const nouveaux = [...dispo.values()], matin = nouveaux.filter((p) => p.quand !== 'i');
+    let fin = res.length; while (matin.length && fin && res[fin - 1].quand === 'i') fin--;
+    return regroupe([...res.slice(0, fin), ...matin, ...res.slice(fin), ...nouveaux.filter((p) => p.quand === 'i')]);
   };
   const retiresDe = (e, date, cab, slot) => {
     const t = tour(e, date, cab);
@@ -109,7 +134,7 @@ const Coeur = (() => {
     assureTour(e, date, cab)[slot].liste = ids.slice();
     if (!e.ordre[cab]) e.ordre[cab] = { m: [], a: [] };
     const connus = new Set(e.patients.map((p) => p.id));
-    e.ordre[cab][slot] = fusionneOrdre(e.ordre[cab][slot].filter((x) => connus.has(x)), ids);
+    e.ordre[cab][slot] = fusionneOrdre(e.ordre[cab][slot].filter((x) => connus.has(pidDe(x))), ids);
   };
   const deplace = (tab, de, vers) => { const r = tab.slice(); const [x] = r.splice(de, 1); r.splice(vers, 0, x); return r; };
 
@@ -128,6 +153,34 @@ const Coeur = (() => {
     poseListe(e, date, cab, slot, listeDe(e, date, cab, slot).map((p) => p.id));
   };
 
+  /* Ajouter pour ce jour-là seulement quelqu'un qui n'était pas prévu. */
+  const ajouteJour = (e, date, cab, slot, idPassage) => {
+    const t = assureTour(e, date, cab)[slot];
+    if (!t.plus.includes(idPassage)) t.plus.push(idPassage);
+    t.retires = t.retires.filter((x) => x !== idPassage);
+    poseListe(e, date, cab, slot, listeDe(e, date, cab, slot).map((p) => p.id));
+  };
+  /* Repasser plus tard dans l'immeuble : le patient quitte le bloc et prend la place voulue (par défaut après les autres, avant le midi). */
+  const figeListe = (e, date, cab, slot) => poseListe(e, date, cab, slot, listeDe(e, date, cab, slot).map((p) => p.id));
+  const metApart = (e, date, cab, slot, pid, vers = null) => {
+    figeListe(e, date, cab, slot);
+    const p = e.patients.find((x) => x.id === pid);
+    p.tard = [...new Set([...(p.tard || []), slot])];
+    const b = blocs(listeDe(e, date, cab, slot)), de = b.findIndex((x) => x.patients.some((y) => y.id === pid)), seul = b[de].patients.length === 1;
+    const reste = b.filter((x, i) => i !== de), midi = reste.findIndex((x) => x.cle === `${norm(p.adresse)}|i`);
+    let fin = reste.length; while (fin && reste[fin - 1].patients[0].quand === 'i') fin--;
+    const l = seul ? deplace(b, de, vers === null ? (midi < 0 ? fin : midi) : Math.min(vers, reste.length)) : b;
+    poseListe(e, date, cab, slot, l.flatMap((x) => x.patients.map((y) => y.id)));
+  };
+  const remetAvec = (e, date, cab, slot, pid) => {
+    figeListe(e, date, cab, slot);
+    const p = e.patients.find((x) => x.id === pid);
+    p.tard = (p.tard || []).filter((x) => x !== slot);
+    const t = assureTour(e, date, cab)[slot];
+    t.liste = [...listeDe(e, date, cab, slot).map((x) => x.id).filter((x) => x !== pid), pid];
+    figeListe(e, date, cab, slot);
+  };
+
   const dernierJour = (e, cab, slot, avantDate) => Object.keys(e.tours)
     .filter((k) => k.endsWith(`|${cab}`) && k.slice(0, 10) < avantDate && e.tours[k][slot].liste)
     .map((k) => k.slice(0, 10)).sort().pop() || null;
@@ -136,49 +189,68 @@ const Coeur = (() => {
 
   const supprimePatient = (e, pid) => {
     e.patients = e.patients.filter((p) => p.id !== pid);
-    for (const c of Object.values(e.ordre)) for (const s of SLOTS) c[s] = c[s].filter((x) => x !== pid);
+    for (const c of Object.values(e.ordre)) for (const s of SLOTS) c[s] = c[s].filter((x) => pidDe(x) !== pid);
     // Les passages déjà cochés restent : ils ont eu lieu et servent à l'historique.
     for (const t of Object.values(e.tours)) for (const s of SLOTS) {
-      if (t[s].liste) t[s].liste = t[s].liste.filter((x) => x !== pid);
-      t[s].retires = t[s].retires.filter((x) => x !== pid);
+      if (t[s].liste) t[s].liste = t[s].liste.filter((x) => pidDe(x) !== pid);
+      t[s].retires = t[s].retires.filter((x) => pidDe(x) !== pid); t[s].plus = t[s].plus.filter((x) => pidDe(x) !== pid);
     }
   };
 
   /* ---------- Historique : une photo de chaque passage, qui ne bouge plus ensuite ----------
      hist.f = fiches [nom, adresse, étage], hist.s = listes de soins, hist.j = journées.
      Un passage = [n° de fiche, n° de soins, fait (0 ou 1), note éventuelle] : quelques octets, pour tenir 13 mois. */
-  const soinsDe = (p, slot) => (p.soins || []).filter((s) => s[slot]).map((s) => s.n);
+  const estPansement = (n) => /^pansement( simple| complexe)?$/i.test(n);
+  /* Soins prévus à un passage. Ajouté à un moment inhabituel : tous ses soins. */
+  const soinsDe = (p, quand = p.quand) => { const l = p.soins || [], du = l.filter((s) => s[quand]); return (du.length || p[quand] ? du : l).map((s) => s.n); };
   const phraseSoins = (l) => l.map((x, i) => (i ? minuscule(x) : x)).join(', ');
   const rangDans = (table, v) => { const k = JSON.stringify(v), i = table.findIndex((x) => JSON.stringify(x) === k); return i < 0 ? table.push(v) - 1 : i; };
-  const photo = (e, p, slot) => [rangDans(e.hist.f, [p.nom, p.adresse, p.etage]), rangDans(e.hist.s, soinsDe(p, slot))];
-  const coche = (e, date, cab, slot, pid, fait) => {
-    const d = assureTour(e, date, cab)[slot], p = e.patients.find((x) => x.id === pid);
-    if (!fait) { delete d.faits[pid]; delete d.vus[pid]; return; }
-    d.faits[pid] = Date.now();
-    if (p) d.vus[pid] = photo(e, p, slot);
+  const passageDe = (e, slot, idPassage) => { const p = e.patients.find((x) => x.id === pidDe(idPassage)); return p ? enPassage(p, slot, slot === 'a' ? 'a' : idPassage === p.id ? 'm' : 'i') : null; };
+  const photo = (e, p, soins = soinsDe(p)) => [rangDans(e.hist.f, [p.nom, p.adresse, p.etage]), rangDans(e.hist.s, soins)];
+  /* « soins » : ce qui a vraiment été fait, si ce n'est pas ce qui était prévu. Marqué d'un 1 pour survivre à un décochage par erreur. */
+  const coche = (e, date, cab, slot, idPassage, fait, soins) => {
+    const d = assureTour(e, date, cab)[slot], p = passageDe(e, slot, idPassage), v = d.vus[idPassage];
+    if (!fait) { delete d.faits[idPassage]; if (!v || !v[2]) delete d.vus[idPassage]; return; }
+    d.faits[idPassage] = Date.now();
+    if (!p) return;
+    if (soins) { const change = JSON.stringify([...soins].sort()) !== JSON.stringify([...soinsDe(p)].sort()); d.vus[idPassage] = change ? [...photo(e, p, soins), 1] : photo(e, p); } else if (!v || !v[2]) d.vus[idPassage] = photo(e, p);
   };
+  const soinsFaits = (e, d, p) => (d.faits[p.id] && d.vus[p.id] ? e.hist.s[d.vus[p.id][1]] : soinsDe(p));
   /* Fiche corrigée le jour même : nom et adresse suivent ; les soins aussi s'ils n'étaient pas encore remplis. */
   const suitFiche = (e, date, p) => {
     const t = tour(e, date, p.cab); if (!t) return;
-    for (const s of SLOTS) if (t[s].vus[p.id]) {
-      const n = photo(e, p, s);
-      t[s].vus[p.id] = [n[0], e.hist.s[t[s].vus[p.id][1]].length ? t[s].vus[p.id][1] : n[1]];
+    for (const s of SLOTS) for (const x of [p.id, `${p.id}.i`]) {
+      const v = t[s].vus[x]; if (!v) continue;
+      const n = photo(e, passageDe(e, s, x));
+      t[s].vus[x] = [n[0], e.hist.s[v[1]].length ? v[1] : n[1], ...(v[2] ? [1] : [])];
     }
   };
+  /* Dernier pansement coché ici (jamais ceux des collègues), corrections de l'historique comprises. */
+  const dernierPansement = (e, p, date) => {
+    const pid = pidDe(p.id), fiche = JSON.stringify([p.nom, p.adresse, p.etage]);
+    for (const k of Object.keys(e.tours).filter((x) => x.endsWith(`|${p.cab}`) && x.slice(0, 10) < date).sort().reverse()) {
+      const t = e.tours[k], j = e.hist.j[k];
+      const vus = SLOTS.flatMap((s) => [pid, `${pid}.i`].filter((x) => t[s].faits[x] && t[s].vus[x]).map((x) => t[s].vus[x]));
+      const fiches = new Set(vus.map((v) => v[0]));
+      const lignes = j ? MOMENTS.flatMap((q) => j[q]).filter((l) => l[2] && (fiches.has(l[0]) || JSON.stringify(e.hist.f[l[0]]) === fiche)) : t.archive ? [] : vus;
+      if (lignes.some((l) => e.hist.s[l[1]].some(estPansement))) return k.slice(0, 10);
+    }
+    return null;
+  };
   const instantane = (e, date, cab) => {
-    const t = tour(e, date, cab), j = { m: [], a: [] }, notees = new Set();
+    const t = tour(e, date, cab), j = { m: [], i: [], a: [] }, notees = new Set();
     if (!t) return j;
     for (const s of SLOTS) {
       const d = t[s], mis = new Set();
-      const pousse = (pid, ph, fait) => {
-        const n = notees.has(pid) ? '' : (t.notes[pid] || '').trim().replace(/\s*\n+\s*/g, ' ; ');
+      const pousse = (x, ph, fait) => {
+        const pid = pidDe(x), n = notees.has(pid) ? '' : (t.notes[pid] || '').trim().replace(/\s*\n+\s*/g, ' ; ');
         if (n) notees.add(pid);
-        j[s].push(n ? [ph[0], ph[1], fait, n] : [ph[0], ph[1], fait]);
+        j[s === 'm' && x !== pid ? 'i' : s].push(n ? [ph[0], ph[1], fait, n] : [ph[0], ph[1], fait]);
       };
-      for (const p of listeDe(e, date, cab, s)) { mis.add(p.id); pousse(p.id, (d.faits[p.id] && d.vus[p.id]) || photo(e, p, s), d.faits[p.id] ? 1 : 0); }
-      for (const pid of Object.keys(d.faits)) if (!mis.has(pid)) {
-        const p = e.patients.find((x) => x.id === pid), ph = d.vus[pid] || (p && photo(e, p, s));
-        if (ph) pousse(pid, ph, 1);
+      for (const p of listeDe(e, date, cab, s)) { mis.add(p.id); pousse(p.id, (d.faits[p.id] && d.vus[p.id]) || photo(e, p), d.faits[p.id] ? 1 : 0); }
+      for (const x of Object.keys(d.faits)) if (!mis.has(x)) {
+        const p = passageDe(e, s, x), ph = d.vus[x] || (p && photo(e, p));
+        if (ph) pousse(x, ph, 1);
       }
     }
     return j;
@@ -195,7 +267,7 @@ const Coeur = (() => {
       const [d, c] = k.split('|');
       if (d >= auj || t.archive) continue;
       t.archive = true; n++;
-      if (!e.hist.j[k] && travaille(e, d, c)) { const j = instantane(e, d, c); if (j.m.length + j.a.length) e.hist.j[k] = j; }
+      if (!e.hist.j[k] && travaille(e, d, c)) { const j = instantane(e, d, c); if (MOMENTS.some((q) => j[q].length)) e.hist.j[k] = j; }
     }
     return n;
   };
@@ -203,11 +275,11 @@ const Coeur = (() => {
   const compacte = (e) => {
     const table = (nom) => { const vieux = e.hist[nom], neuf = [], ou = new Map(); return { prend: (i) => { if (!ou.has(i)) { ou.set(i, neuf.length); neuf.push(vieux[i]); } return ou.get(i); }, neuf }; };
     const f = table('f'), s = table('s'), change = (r) => { r[0] = f.prend(r[0]); r[1] = s.prend(r[1]); };
-    for (const j of Object.values(e.hist.j)) for (const x of SLOTS) j[x].forEach(change);
+    for (const j of Object.values(e.hist.j)) for (const x of MOMENTS) j[x].forEach(change);
     for (const t of Object.values(e.tours)) for (const x of SLOTS) Object.values(t[x].vus).forEach(change);
     e.hist.f = f.neuf; e.hist.s = s.neuf;
   };
-  const compte = (j) => { const n = (s, v) => j[s].filter((r) => r[2] === v).length; return { m: n('m', 1), a: n('a', 1), manque: n('m', 0) + n('a', 0) }; };
+  const compte = (j) => { const n = (q, v) => j[q].filter((r) => r[2] === v).length, f = { m: n('m', 1), i: n('i', 1), a: n('a', 1) }; return { ...f, total: f.m + f.i + f.a, manque: n('m', 0) + n('i', 0) + n('a', 0) }; };
   const moisHistorique = (e, mois, cab, auj) => {
     const res = Object.entries(e.hist.j).map(([k, j]) => ({ k, date: k.slice(0, 10), cab: k.slice(11), ...compte(j) }));
     for (const c of e.cabinets) { const t = tour(e, auj, c.id); if (t && nbFaits(t)) res.push({ k: cleTour(auj, c.id), date: auj, cab: c.id, ...compte(instantane(e, auj, c.id)), jour: true }); }
@@ -243,13 +315,13 @@ const Coeur = (() => {
     liste.forEach((p, i) => { if (faits[p.id]) dernier = i; });
     return liste.filter((p, i) => i < dernier && !faits[p.id]);
   };
-  const passages = (p) => (p.m && p.a ? 'matin et après-midi' : p.m ? 'matin' : 'après-midi');
+  const passages = (p) => joint(MOMENTS.filter((q) => p[q]).map((q) => NOMS[q]));
   const resume = (e, date, cab, complet) => {
     const t = tour(e, date, cab) || { notes: {} };
     const lieu = (p) => [p.adresse, p.etage].filter(Boolean).join(', ');
     const nom = (p) => (complet ? p.nom + (lieu(p) ? ` (${lieu(p)})` : '') : initiales(p.nom));
     const parId = new Map(e.patients.map((p) => [p.id, p]));
-    const ordre = [...new Set(SLOTS.flatMap((s) => listeDe(e, date, cab, s)).map((p) => p.id))];
+    const ordre = [...new Set(SLOTS.flatMap((s) => listeDe(e, date, cab, s)).map((p) => p.pid))];
     const rang = (pid) => { const i = ordre.indexOf(pid); return i < 0 ? 1e6 : i; };
     const jour = ordre.map((x) => parId.get(x));
     const sections = [];
@@ -258,13 +330,13 @@ const Coeur = (() => {
     ajoute('À faire demain', Object.keys(t.notes).filter((x) => parId.has(x) && t.notes[x].trim()).sort((x, y) => rang(x) - rang(y))
       .map((x) => `${nom(parId.get(x))} : ${minuscule(t.notes[x].trim().replace(/\s*\n+\s*/g, ' ; '))}`));
     if (aHistorique(e, cab, date)) {
-      ajoute('Nouveau', jour.filter((p) => p.du === date && p.duree !== 'une').map((p) => {
-        const d = [passages(p), p.duree === 'jusqu' ? `jusqu’au ${dateLongue(p.au)}` : '', p.avant ? `avant ${heure(p.avant)}` : '', complet && p.savoir ? p.savoir : ''];
+      ajoute('Nouveau', jour.filter((p) => p.duree !== 'une' && prochain(p, p.du) === date).map((p) => {
+        const d = [passages(p), p.jours && p.jours.length ? phraseJours(p.jours) : '', p.duree === 'jusqu' ? `jusqu’au ${dateLongue(p.au)}` : '', p.avant ? `avant ${heure(p.avant)}` : '', complet && p.savoir ? p.savoir : ''];
         return `${nom(p)} : ${d.filter(Boolean).join(', ')}`;
       }));
     }
-    ajoute('Terminé', jour.filter((p) => p.duree !== 'toujours' && p.au === date).map((p) => `${nom(p)} : ne plus passer`));
-    ajoute('Pas vu aujourd’hui', SLOTS.flatMap((s) => nonVus(e, date, cab, s).map((p) => `${nom(p)} : ${s === 'm' ? 'matin' : 'après-midi'}`)));
+    ajoute('Terminé', jour.filter((p) => dernierPassage(p, date)).map((p) => `${nom(p)} : ne plus passer`));
+    ajoute('Pas vu aujourd’hui', SLOTS.flatMap((s) => nonVus(e, date, cab, s).map((p) => `${nom(p)} : ${NOMS[p.quand]}`)));
     if (!sections.length) sections.push('Rien de particulier à signaler.');
     return ['Bonsoir, voici les infos de la tournée d’aujourd’hui.', ...sections, 'Bonne tournée !'].join('\n\n');
   };
@@ -287,6 +359,8 @@ const Coeur = (() => {
   /* ---------- Lecture d'un état enregistré ou restauré : on ne garde que ce qui est connu ---------- */
   const texte = (x, max = 300) => (typeof x === 'string' ? x.slice(0, max) : '');
   const soin = (x) => texte(x, 40).trim();
+  const tel = (x) => texte(x, 30).replace(/[^\d+ .()-]/g, '').trim();
+  const estPassage = (x) => typeof x === 'string' && /^[a-z0-9]{1,40}(\.i)?$/.test(x);
   const estId = (x) => typeof x === 'string' && /^[a-z0-9]{1,40}$/.test(x);
   const nettoie = (brut) => {
     if (!brut || typeof brut !== 'object' || brut.v !== 1 || !Array.isArray(brut.cabinets) || !Array.isArray(brut.patients)) return null;
@@ -297,8 +371,8 @@ const Coeur = (() => {
     e.patients = brut.patients.filter((p) => p && estId(p.id) && cabs.has(p.cab) && texte(p.nom).trim() && estDate(p.du)).map((p) => {
       const duree = ['une', 'jusqu', 'toujours'].includes(p.duree) ? p.duree : 'toujours';
       return { id: p.id, cab: p.cab, nom: texte(p.nom, 80), adresse: texte(p.adresse, 160), etage: texte(p.etage, 40), avant: /^\d{2}:\d{2}$/.test(p.avant) ? p.avant : '',
-        m: !!p.m, a: !!p.a, duree: duree !== 'toujours' && !estDate(p.au) ? 'toujours' : duree, du: p.du, au: duree !== 'toujours' && estDate(p.au) ? p.au : null, savoir: texte(p.savoir, 300),
-        soins: (Array.isArray(p.soins) ? p.soins : []).filter((s) => s && soin(s.n)).slice(0, 20).map((s) => ({ n: soin(s.n), m: !!s.m, a: !!s.a })) };
+        m: !!p.m || (!p.i && !p.a), i: !!p.i, a: !!p.a, tel: tel(p.tel), jours: Array.isArray(p.jours) ? [1, 2, 3, 4, 5, 6, 7].filter((n) => p.jours.includes(n)) : [], tard: Array.isArray(p.tard) ? SLOTS.filter((x) => p.tard.includes(x)) : [], duree: duree !== 'toujours' && !estDate(p.au) ? 'toujours' : duree, du: p.du, au: duree !== 'toujours' && estDate(p.au) ? p.au : null, savoir: texte(p.savoir, 300),
+        soins: (Array.isArray(p.soins) ? p.soins : []).filter((s) => s && soin(s.n)).slice(0, 20).map((s) => ({ n: soin(s.n), m: !!s.m, i: !!s.i, a: !!s.a, ...(s.r === 2 || s.r === 3 ? { r: s.r } : {}) })) };
     });
     const pats = new Set(e.patients.map((p) => p.id));
     const h0 = brut.hist || {};
@@ -311,9 +385,9 @@ const Coeur = (() => {
       const [d, c] = k.split('|');
       if (!estDate(d) || !cabs.has(c) || !j) continue;
       e.hist.j[k] = {};
-      for (const s of SLOTS) e.hist.j[k][s] = (Array.isArray(j[s]) ? j[s] : []).filter(bon).map((r) => (texte(r[3]) ? [r[0], r[1], r[2] ? 1 : 0, texte(r[3], 1000)] : [r[0], r[1], r[2] ? 1 : 0]));
+      for (const s of MOMENTS) e.hist.j[k][s] = (Array.isArray(j[s]) ? j[s] : []).filter(bon).map((r) => (texte(r[3]) ? [r[0], r[1], r[2] ? 1 : 0, texte(r[3], 1000)] : [r[0], r[1], r[2] ? 1 : 0]));
     }
-    const ids = (l) => (Array.isArray(l) ? [...new Set(l.filter((x) => pats.has(x)))] : []);
+    const ids = (l) => (Array.isArray(l) ? [...new Set(l.filter((x) => estPassage(x) && pats.has(pidDe(x))))] : []);
     for (const c of cabs) { const o = brut.ordre && brut.ordre[c]; if (o) e.ordre[c] = { m: ids(o.m), a: ids(o.a) }; }
     for (const [d, c] of Object.entries(brut.choix || {})) if (estDate(d) && cabs.has(c)) e.choix[d] = c;
     for (const [k, t] of Object.entries(brut.tours || {})) {
@@ -326,9 +400,9 @@ const Coeur = (() => {
       for (const s of SLOTS) {
         const o = t[s]; if (!o) continue;
         n[s].liste = Array.isArray(o.liste) ? ids(o.liste) : null;
-        n[s].retires = ids(o.retires); n[s].fini = !!o.fini; n[s].pos = typeof o.pos === 'string' ? o.pos : null;
-        for (const [pid, v] of Object.entries(o.vus || {})) if (estId(pid) && bon(v)) n[s].vus[pid] = [v[0], v[1]];
-        for (const pid of Object.keys(o.faits || {})) if (pats.has(pid) || n[s].vus[pid]) n[s].faits[pid] = Number(o.faits[pid]) || 1;
+        n[s].retires = ids(o.retires); n[s].plus = ids(o.plus); n[s].fini = !!o.fini; n[s].pos = typeof o.pos === 'string' ? o.pos : null;
+        for (const [pid, v] of Object.entries(o.vus || {})) if (estPassage(pid) && bon(v)) n[s].vus[pid] = v[2] ? [v[0], v[1], 1] : [v[0], v[1]];
+        for (const pid of Object.keys(o.faits || {})) if (estPassage(pid) && (pats.has(pidDe(pid)) || n[s].vus[pid])) n[s].faits[pid] = Number(o.faits[pid]) || 1;
       }
     }
     const r = brut.reglages || {};
@@ -363,7 +437,7 @@ const Coeur = (() => {
     return { etat: e, date: f.date };
   };
 
-  return { SLOTS, JOURS_TERMINES, iso, plusJours, estDate, jourLong, jourNum, dateCourte, dateLongue, nomJour, maj, heure, norm, initiales, id, vide, tour, assureTour, actif, termine,
+  return { SLOTS, MOMENTS, NOMS, JOURS, JOURS_TERMINES, joint, jourSemaine, phraseJours, prochain, dernierPassage, pidDe, ajouteJour, metApart, remetAvec, estPansement, soinsFaits, dernierPansement, tel, iso, plusJours, estDate, jourLong, jourNum, dateCourte, dateLongue, nomJour, maj, heure, norm, initiales, id, vide, tour, assureTour, actif, termine,
     cleAdresse, blocs, arrets, listeDe, retiresDe, fusionneOrdre, poseListe, deplace, retire, remet, dernierJour, aHistorique, supprimePatient, supprimeCabinet, purge, soinsDe, phraseSoins, rangDans, coche, suitFiche, instantane, archive, compacte, compte, moisHistorique, nbFaits, nonVus, resume,
     adresseGps, liensGps, nettoie, chiffre, dechiffre };
 })();
