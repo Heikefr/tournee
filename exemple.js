@@ -1,0 +1,47 @@
+'use strict';
+/* Données inventées pour essayer l'appli. Elles sont rangées à part et n'approchent jamais les vraies. */
+const Exemple = (auj) => {
+  const e = Coeur.vide();
+  const demain = Coeur.plusJours(auj, 1), hier = Coeur.plusJours(auj, -1), debut = Coeur.plusJours(auj, -40);
+  e.cabinets = [
+    { id: 'exc1', nom: 'A', ville: 'Villexemple', couleur: 1 },
+    { id: 'exc2', nom: 'B', ville: 'Villexemple', couleur: 0 },
+    { id: 'exc3', nom: 'C', ville: 'Villexemple', couleur: 2 },
+  ];
+  const noms = ('Abricot Cerise Citron Framboise Myrtille Mirabelle Groseille Cassis Pastèque Papaye Mangue Ananas Kiwi Litchi Datte Figue Châtaigne Noisette Amande Pistache Carotte Courgette Potiron Radis Navet '
+    + 'Poireau Brocoli Artichaut Épinard Fenouil Céleri Concombre Poivron Tomate Aubergine Betterave Laitue Endive Cresson Persil Basilic Thym Romarin Sauge Menthe Ciboulette Coriandre Safran Vanille Cannelle '
+    + 'Muscade Paprika Curcuma Gingembre Réglisse Caramel Nougat Praline Meringue Biscuit Gaufre Brioche Crêpe Croissant Chouquette Macaron').split(' ');
+  const etages = ['rdc', '1er étage', '2e étage', '2e étage', '3e étage', '4e étage', '5e étage', '6e étage', '7e étage'];
+  let n = 0;
+  const ajoute = (cab, adresse, etage, m, a, plus) => {
+    const p = { id: `exp${n}`, cab, nom: `${n % 5 < 3 ? 'Mme' : 'M.'} ${noms[n % noms.length]}`, adresse, etage: etage || '', avant: '', m, a, duree: 'toujours', du: debut, au: null, savoir: '', ...plus };
+    n++; e.patients.push(p); return p;
+  };
+  const immeubles = [['12 allée des Nuages', 4], ['3 allée des Nuages', 6], ['8 impasse de la Lune', 1], ['27 avenue des Comètes', 9], ['41 rue du Soleil', 1], ['5 rue du Tonnerre', 7],
+    ['2 place des Étoiles', 1], ['19 rue de la Pluie', 5], ['60 avenue du Vent', 1], ['7 allée des Planètes', 7], ['15 rue du Brouillard', 1], ['33 rue de la Neige', 3]];
+  const groupeB = [];
+  for (const [adr, nb] of immeubles) for (let i = 0; i < nb; i++) groupeB.push(ajoute('exc2', adr, nb > 1 ? etages[i] : '', true, n % 6 !== 5));
+  const pose = (i, x) => Object.assign(groupeB[i], x);
+  pose(0, { avant: '07:30' });
+  pose(2, { duree: 'jusqu', au: Coeur.plusJours(auj, 16), a: false });
+  pose(3, { duree: 'une', du: demain, au: demain, a: false });
+  pose(6, { savoir: 'Sonner deux fois' });
+  pose(10, { savoir: 'Prendre l’escalier B' });
+  ajoute('exc2', '14 rue du Tonnerre', '', false, true, { du: demain, duree: 'jusqu', au: Coeur.plusJours(auj, 9) });
+  for (let i = 0; i < 14; i++) ajoute('exc1', `${3 + i * 7} rue ${['de la Brume', 'du Givre', 'de l’Aurore', 'de l’Éclipse'][i % 4]}`, '', true, i % 2 === 0);
+  for (let i = 0; i < 18; i++) ajoute('exc3', `${5 + i * 4} ${['chemin de l’Orage', 'rue de la Rosée', 'rue du Crépuscule'][i % 3]}`, '', i % 3 !== 0, true);
+
+  const ids = (s) => Coeur.listeDe(e, hier, 'exc2', s).map((p) => p.id);
+  const matin = ids('m'), aprem = ids('a').reverse();
+  Coeur.poseListe(e, hier, 'exc2', 'm', matin);
+  Coeur.poseListe(e, hier, 'exc2', 'a', aprem);
+  const t = Coeur.assureTour(e, hier, 'exc2');
+  t.prete = true;
+  for (const s of Coeur.SLOTS) { t[s].fini = true; for (const x of t[s].liste) t[s].faits[x] = 1; }
+  delete t.m.faits[groupeB[10].id];
+  t.notes[groupeB[4].id] = 'Médicaments à chercher';
+  t.notes[groupeB[6].id] = 'Ordonnance à refaire';
+  e.choix[hier] = 'exc2'; e.choix[auj] = 'exc2'; e.choix[demain] = 'exc2';
+  return e;
+};
+if (typeof module !== 'undefined') module.exports = Exemple;

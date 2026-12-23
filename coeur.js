@@ -1,0 +1,271 @@
+'use strict';
+/* Règles de l'appli, sans affichage : dates, ordre des tournées, résumé, sauvegarde. */
+const Coeur = (() => {
+  const SLOTS = ['m', 'a'];
+  const JOURS_HISTORIQUE = 31;   // les journées passées sont effacées après ce délai
+  const JOURS_TERMINES = 90;     // les patients terminés sont effacés après ce délai
+
+  /* ---------- Dates (toujours en heure locale, format AAAA-MM-JJ) ---------- */
+  const p2 = (n) => String(n).padStart(2, '0');
+  const iso = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+  const versDate = (s) => { const [a, m, j] = s.split('-').map(Number); return new Date(a, m - 1, j, 12); };
+  const plusJours = (s, n) => { const d = versDate(s); d.setDate(d.getDate() + n); return iso(d); };
+  const estDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && iso(versDate(s)) === s;
+  const fmt = (opts) => { const f = new Intl.DateTimeFormat('fr-FR', opts); return (s) => f.format(versDate(s)).replace(/^1 /, '1er ').replace(/ 1 /, ' 1er '); };
+  const jourLong = fmt({ weekday: 'long', day: 'numeric', month: 'long' });
+  const jourNum = fmt({ weekday: 'long', day: 'numeric' });
+  const dateCourte = fmt({ day: 'numeric', month: 'short' });
+  const dateLongue = fmt({ day: 'numeric', month: 'long' });
+  const nomJour = fmt({ weekday: 'long' });
+  const maj = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const heure = (s) => { const [hh, mm] = s.split(':').map(Number); return mm ? `${hh} h ${p2(mm)}` : `${hh} h`; };
+
+  /* ---------- Textes ---------- */
+  const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const CIVILITES = new Set(['m', 'mme', 'mr', 'mlle', 'et', 'dr', 'monsieur', 'madame', 'mademoiselle']);
+  const initiales = (nom) => String(nom).trim().split(/\s+/).map((mot) => {
+    const n = norm(mot);
+    if (CIVILITES.has(n)) return mot;
+    return maj(mot.charAt(0)) + '.';
+  }).join(' ');
+  const minuscule = (s) => (/^.[a-zà-ÿ' ]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
+
+  /* ---------- État ---------- */
+  let compteur = 0;
+  const id = () => Date.now().toString(36) + (compteur++).toString(36) + Math.random().toString(36).slice(2, 6);
+  const NOTES_RAPIDES = ['Ordonnance à refaire', 'Médicaments à chercher'];
+  const vide = () => ({ v: 1, cabinets: [], patients: [], ordre: {}, choix: {}, tours: {}, reglages: { gps: 'google', rapides: NOTES_RAPIDES.slice() }, sauvegarde: null, modif: null });
+  const cleTour = (date, cab) => `${date}|${cab}`;
+  const demi = () => ({ liste: null, retires: [], faits: {}, fini: false, pos: null });
+  const tour = (e, date, cab) => e.tours[cleTour(date, cab)] || null;
+  const assureTour = (e, date, cab) => {
+    const k = cleTour(date, cab);
+    if (!e.tours[k]) e.tours[k] = { m: demi(), a: demi(), notes: {}, resume: null, prete: false };
+    return e.tours[k];
+  };
+
+  const actif = (p, date) => p.du <= date && (p.duree === 'toujours' || (!!p.au && date <= p.au));
+  const termine = (p, date) => p.duree !== 'toujours' && !!p.au && p.au < date;
+  const cleAdresse = (p) => norm(p.adresse) || `sans-adresse ${p.id}`;
+
+  /* Même adresse = même bloc : on regroupe à la place du premier. */
+  const regroupe = (liste) => {
+    const groupes = new Map();
+    for (const p of liste) { const k = cleAdresse(p); if (!groupes.has(k)) groupes.set(k, []); groupes.get(k).push(p); }
+    return [...groupes.values()].flat();
+  };
+  const blocs = (liste) => {
+    const res = [];
+    for (const p of liste) {
+      const k = cleAdresse(p), d = res[res.length - 1];
+      if (d && d.cle === k) d.patients.push(p); else res.push({ cle: k, adresse: p.adresse, patients: [p] });
+    }
+    return res;
+  };
+
+  const possibles = (e, date, cab, slot) => e.patients.filter((p) => p.cab === cab && p[slot] && actif(p, date));
+
+  /* Liste du jour : ordre du jour s'il existe, sinon dernier ordre connu. Personne n'est oublié en silence. */
+  const listeDe = (e, date, cab, slot) => {
+    const t = tour(e, date, cab);
+    const retires = new Set(t ? t[slot].retires : []);
+    const dispo = new Map(possibles(e, date, cab, slot).filter((p) => !retires.has(p.id)).map((p) => [p.id, p]));
+    const base = (t && t[slot].liste) || (e.ordre[cab] && e.ordre[cab][slot]) || [];
+    const res = [];
+    for (const pid of base) if (dispo.has(pid)) { res.push(dispo.get(pid)); dispo.delete(pid); }
+    return regroupe([...res, ...dispo.values()]);
+  };
+  const retiresDe = (e, date, cab, slot) => {
+    const t = tour(e, date, cab);
+    const r = new Set(t ? t[slot].retires : []);
+    return regroupe(possibles(e, date, cab, slot).filter((p) => r.has(p.id)));
+  };
+
+  /* Les patients absents ce jour-là gardent leur place dans l'ordre habituel. */
+  const fusionneOrdre = (ancien, nouveau) => {
+    const res = nouveau.slice(), la = new Set(nouveau);
+    ancien.forEach((pid, i) => {
+      if (la.has(pid)) return;
+      let j = i - 1;
+      while (j >= 0 && !la.has(ancien[j])) j--;
+      res.splice(j < 0 ? 0 : res.indexOf(ancien[j]) + 1, 0, pid);
+      la.add(pid);
+    });
+    return res;
+  };
+  const poseListe = (e, date, cab, slot, ids) => {
+    assureTour(e, date, cab)[slot].liste = ids.slice();
+    if (!e.ordre[cab]) e.ordre[cab] = { m: [], a: [] };
+    const connus = new Set(e.patients.map((p) => p.id));
+    e.ordre[cab][slot] = fusionneOrdre(e.ordre[cab][slot].filter((x) => connus.has(x)), ids);
+  };
+  const deplace = (tab, de, vers) => { const r = tab.slice(); const [x] = r.splice(de, 1); r.splice(vers, 0, x); return r; };
+
+  const retire = (e, date, cab, slot, ids) => {
+    const reste = listeDe(e, date, cab, slot).map((p) => p.id).filter((x) => !ids.includes(x));
+    const t = assureTour(e, date, cab)[slot];
+    t.retires = [...new Set([...t.retires, ...ids])];
+    for (const x of ids) delete t.faits[x];
+    poseListe(e, date, cab, slot, reste);
+  };
+  const remet = (e, date, cab, slot, ids) => {
+    const avant = listeDe(e, date, cab, slot).map((p) => p.id);
+    const t = assureTour(e, date, cab)[slot];
+    t.retires = t.retires.filter((x) => !ids.includes(x));
+    t.liste = [...avant, ...ids.filter((x) => !avant.includes(x))];
+    poseListe(e, date, cab, slot, listeDe(e, date, cab, slot).map((p) => p.id));
+  };
+
+  const dernierJour = (e, cab, slot, avantDate) => Object.keys(e.tours)
+    .filter((k) => k.endsWith(`|${cab}`) && k.slice(0, 10) < avantDate && e.tours[k][slot].liste)
+    .map((k) => k.slice(0, 10)).sort().pop() || null;
+  const aHistorique = (e, cab, avantDate) => Object.keys(e.tours)
+    .some((k) => k.endsWith(`|${cab}`) && k.slice(0, 10) < avantDate && (e.tours[k].prete || SLOTS.some((s) => Object.keys(e.tours[k][s].faits).length)));
+
+  const supprimePatient = (e, pid) => {
+    e.patients = e.patients.filter((p) => p.id !== pid);
+    for (const c of Object.values(e.ordre)) for (const s of SLOTS) c[s] = c[s].filter((x) => x !== pid);
+    for (const t of Object.values(e.tours)) {
+      delete t.notes[pid];
+      for (const s of SLOTS) {
+        if (t[s].liste) t[s].liste = t[s].liste.filter((x) => x !== pid);
+        t[s].retires = t[s].retires.filter((x) => x !== pid);
+        delete t[s].faits[pid];
+      }
+    }
+  };
+  const supprimeCabinet = (e, cab) => {
+    e.cabinets = e.cabinets.filter((c) => c.id !== cab);
+    e.patients = e.patients.filter((p) => p.cab !== cab);
+    delete e.ordre[cab];
+    for (const k of Object.keys(e.tours)) if (k.endsWith(`|${cab}`)) delete e.tours[k];
+    for (const d of Object.keys(e.choix)) if (e.choix[d] === cab) delete e.choix[d];
+  };
+  const purge = (e, auj) => {
+    const vieux = plusJours(auj, -JOURS_HISTORIQUE), finis = plusJours(auj, -JOURS_TERMINES);
+    let n = 0;
+    for (const k of Object.keys(e.tours)) if (k.slice(0, 10) < vieux) { delete e.tours[k]; n++; }
+    for (const d of Object.keys(e.choix)) if (d < vieux) delete e.choix[d];
+    for (const p of e.patients.filter((x) => termine(x, finis))) { supprimePatient(e, p.id); n++; }
+    return n;
+  };
+
+  /* ---------- Résumé du soir ---------- */
+  const nonVus = (e, date, cab, slot) => {
+    const t = tour(e, date, cab);
+    if (!t) return [];
+    const liste = listeDe(e, date, cab, slot), faits = t[slot].faits;
+    if (t[slot].fini) return liste.filter((p) => !faits[p.id]);
+    let dernier = -1;
+    liste.forEach((p, i) => { if (faits[p.id]) dernier = i; });
+    return liste.filter((p, i) => i < dernier && !faits[p.id]);
+  };
+  const passages = (p) => (p.m && p.a ? 'matin et après-midi' : p.m ? 'matin' : 'après-midi');
+  const resume = (e, date, cab, complet) => {
+    const t = tour(e, date, cab) || { notes: {} };
+    const lieu = (p) => [p.adresse, p.etage].filter(Boolean).join(', ');
+    const nom = (p) => (complet ? p.nom + (lieu(p) ? ` (${lieu(p)})` : '') : initiales(p.nom));
+    const parId = new Map(e.patients.map((p) => [p.id, p]));
+    const ordre = [...new Set(SLOTS.flatMap((s) => listeDe(e, date, cab, s)).map((p) => p.id))];
+    const rang = (pid) => { const i = ordre.indexOf(pid); return i < 0 ? 1e6 : i; };
+    const jour = ordre.map((x) => parId.get(x));
+    const sections = [];
+    const ajoute = (titre, lignes) => { if (lignes.length) sections.push(`${titre} :\n${lignes.map((l) => `– ${l}`).join('\n')}`); };
+
+    ajoute('À faire demain', Object.keys(t.notes).filter((x) => parId.has(x) && t.notes[x].trim()).sort((x, y) => rang(x) - rang(y))
+      .map((x) => `${nom(parId.get(x))} : ${minuscule(t.notes[x].trim().replace(/\s*\n+\s*/g, ' ; '))}`));
+    if (aHistorique(e, cab, date)) {
+      ajoute('Nouveau', jour.filter((p) => p.du === date && p.duree !== 'une').map((p) => {
+        const d = [passages(p), p.duree === 'jusqu' ? `jusqu’au ${dateLongue(p.au)}` : '', p.avant ? `avant ${heure(p.avant)}` : '', complet && p.savoir ? p.savoir : ''];
+        return `${nom(p)} : ${d.filter(Boolean).join(', ')}`;
+      }));
+    }
+    ajoute('Terminé', jour.filter((p) => p.duree !== 'toujours' && p.au === date).map((p) => `${nom(p)} : ne plus passer`));
+    ajoute('Pas vu aujourd’hui', SLOTS.flatMap((s) => nonVus(e, date, cab, s).map((p) => `${nom(p)} : ${s === 'm' ? 'matin' : 'après-midi'}`)));
+    if (!sections.length) sections.push('Rien de particulier à signaler.');
+    return ['Bonsoir, voici les infos de la tournée d’aujourd’hui.', ...sections, 'Bonne tournée !'].join('\n\n');
+  };
+
+  /* ---------- GPS ---------- */
+  const adresseGps = (p, ville) => {
+    const a = String(p.adresse || '').trim();
+    if (!a) return '';
+    return ville && !/,|\b\d{5}\b/.test(a) ? `${a}, ${ville}` : a;
+  };
+  const liensGps = (gps, adresse) => {
+    const q = encodeURIComponent(adresse);
+    return {
+      google: { nom: 'Google Maps', appli: `comgooglemaps://?daddr=${q}&directionsmode=driving`, web: `https://www.google.com/maps/dir/?api=1&destination=${q}&travelmode=driving` },
+      plans: { nom: 'Plans', appli: `maps://?daddr=${q}&dirflg=d`, web: `https://maps.apple.com/?daddr=${q}&dirflg=d` },
+      waze: { nom: 'Waze', appli: `waze://?q=${q}&navigate=yes`, web: `https://waze.com/ul?q=${q}&navigate=yes` },
+    }[gps];
+  };
+
+  /* ---------- Lecture d'un état enregistré ou restauré : on ne garde que ce qui est connu ---------- */
+  const texte = (x, max = 300) => (typeof x === 'string' ? x.slice(0, max) : '');
+  const estId = (x) => typeof x === 'string' && /^[a-z0-9]{1,40}$/.test(x);
+  const nettoie = (brut) => {
+    if (!brut || typeof brut !== 'object' || brut.v !== 1 || !Array.isArray(brut.cabinets) || !Array.isArray(brut.patients)) return null;
+    const e = vide();
+    e.cabinets = brut.cabinets.filter((c) => c && estId(c.id) && texte(c.nom).trim())
+      .map((c) => ({ id: c.id, nom: texte(c.nom, 40), ville: texte(c.ville, 80), couleur: Number.isInteger(c.couleur) && c.couleur >= 0 && c.couleur < 6 ? c.couleur : 0 }));
+    const cabs = new Set(e.cabinets.map((c) => c.id));
+    e.patients = brut.patients.filter((p) => p && estId(p.id) && cabs.has(p.cab) && texte(p.nom).trim() && estDate(p.du)).map((p) => {
+      const duree = ['une', 'jusqu', 'toujours'].includes(p.duree) ? p.duree : 'toujours';
+      return { id: p.id, cab: p.cab, nom: texte(p.nom, 80), adresse: texte(p.adresse, 160), etage: texte(p.etage, 40), avant: /^\d{2}:\d{2}$/.test(p.avant) ? p.avant : '',
+        m: !!p.m, a: !!p.a, duree: duree !== 'toujours' && !estDate(p.au) ? 'toujours' : duree, du: p.du, au: duree !== 'toujours' && estDate(p.au) ? p.au : null, savoir: texte(p.savoir, 300) };
+    });
+    const pats = new Set(e.patients.map((p) => p.id));
+    const ids = (l) => (Array.isArray(l) ? [...new Set(l.filter((x) => pats.has(x)))] : []);
+    for (const c of cabs) { const o = brut.ordre && brut.ordre[c]; if (o) e.ordre[c] = { m: ids(o.m), a: ids(o.a) }; }
+    for (const [d, c] of Object.entries(brut.choix || {})) if (estDate(d) && cabs.has(c)) e.choix[d] = c;
+    for (const [k, t] of Object.entries(brut.tours || {})) {
+      const [d, c] = k.split('|');
+      if (!estDate(d) || !cabs.has(c) || !t) continue;
+      const n = assureTour(e, d, c);
+      n.prete = !!t.prete;
+      if (t.resume && typeof t.resume.texte === 'string') n.resume = { texte: texte(t.resume.texte, 20000), complet: !!t.resume.complet, base: texte(t.resume.base, 20000) };
+      for (const [pid, x] of Object.entries(t.notes || {})) if (pats.has(pid) && texte(x)) n.notes[pid] = texte(x, 1000);
+      for (const s of SLOTS) {
+        const o = t[s]; if (!o) continue;
+        n[s].liste = Array.isArray(o.liste) ? ids(o.liste) : null;
+        n[s].retires = ids(o.retires); n[s].fini = !!o.fini; n[s].pos = typeof o.pos === 'string' ? o.pos : null;
+        for (const pid of Object.keys(o.faits || {})) if (pats.has(pid)) n[s].faits[pid] = Number(o.faits[pid]) || 1;
+      }
+    }
+    const r = brut.reglages || {};
+    if (['google', 'plans', 'waze'].includes(r.gps)) e.reglages.gps = r.gps;
+    if (Array.isArray(r.rapides)) e.reglages.rapides = r.rapides.map((x) => texte(x, 60).trim()).filter(Boolean).slice(0, 8);
+    e.sauvegarde = Number(brut.sauvegarde) || null; e.modif = Number(brut.modif) || null;
+    return e;
+  };
+
+  /* ---------- Sauvegarde chiffrée (AES-GCM, clé tirée du mot de passe) ---------- */
+  const TOURS_CLE = 600000;
+  const b64 = (buf) => { let s = ''; for (const o of new Uint8Array(buf)) s += String.fromCharCode(o); return btoa(s); };
+  const deB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const cle = async (mdp, sel, iterations) => {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(mdp.normalize('NFC')), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: sel, iterations }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  };
+  const chiffre = async (e, mdp) => {
+    const sel = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const donnees = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await cle(mdp, sel, TOURS_CLE), new TextEncoder().encode(JSON.stringify(e)));
+    return JSON.stringify({ appli: 'tournee', format: 1, date: new Date().toISOString(), iterations: TOURS_CLE, sel: b64(sel), iv: b64(iv), donnees: b64(donnees) });
+  };
+  const dechiffre = async (contenu, mdp) => {
+    let f;
+    try { f = JSON.parse(contenu); } catch { throw new Error('fichier'); }
+    if (!f || f.appli !== 'tournee' || f.format !== 1 || !(f.iterations >= 1000 && f.iterations <= 5e6)) throw new Error('fichier');
+    let clair;
+    try { clair = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64(f.iv) }, await cle(mdp, deB64(f.sel), f.iterations), deB64(f.donnees)); } catch { throw new Error('motdepasse'); }
+    const e = nettoie(JSON.parse(new TextDecoder().decode(clair)));
+    if (!e) throw new Error('fichier');
+    return { etat: e, date: f.date };
+  };
+
+  return { SLOTS, JOURS_TERMINES, iso, plusJours, estDate, jourLong, jourNum, dateCourte, dateLongue, nomJour, maj, heure, norm, initiales, id, vide, tour, assureTour, actif, termine,
+    cleAdresse, blocs, listeDe, retiresDe, fusionneOrdre, poseListe, deplace, retire, remet, dernierJour, aHistorique, supprimePatient, supprimeCabinet, purge, nonVus, resume,
+    adresseGps, liensGps, nettoie, chiffre, dechiffre };
+})();
+if (typeof module !== 'undefined') module.exports = Coeur;
