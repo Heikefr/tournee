@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  const VERSION = '1.0.0';
+  const VERSION = '1.0.1';
   const CLE = 'tournee.v1', CLE_EX = 'tournee.exemple', CLE_MODE = 'tournee.mode', CLE_VUE = 'tournee.vue';
   const $app = document.getElementById('app'), $toast = document.getElementById('toast'), $dlg = document.getElementById('dialogue');
   const C = Coeur;
@@ -58,6 +58,7 @@
     carnet: svg('<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c.6-3.600 3.200-5.500 6.500-5.500s5.900 1.900 6.500 5.500"/><path d="M16 4.800a3.500 3.500 0 0 1 0 6.400M18.500 15.200c1.700.9 2.700 2.500 3 4.800"/>', 22, 2),
     reglages: svg('<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.300"/><circle cx="8" cy="17" r="2.300"/>', 22, 2),
     gps: '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M20.500 3.500L3 10.700l7.700 2.600 2.600 7.700z"/></svg>',
+    croix: svg('<path d="M7 7l10 10M17 7L7 17"/>', 18, 2.6),
     crayon: svg('<path d="M4 20l1-4.500L16.500 4 20 7.500 8.500 19z"/>', 17, 2.3), envoi: svg('<path d="M12 15V3.500M7.500 7.500L12 3l4.500 4.500M6 11.500H5V21h14v-9.500h-1"/>', 20, 2.3),
     fait: '<svg aria-hidden="true" width="28" height="28" viewBox="0 0 28 28" fill="none"><circle cx="14" cy="14" r="13" fill="#0E6B62"/><path d="M8 14.500l4 4 8-8.500" stroke="#fff" stroke-width="2.800" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     afaire: '<svg aria-hidden="true" width="28" height="28" viewBox="0 0 28 28" fill="none"><circle cx="14" cy="14" r="12.500" stroke="#5F8883" stroke-width="2.500"/></svg>',
@@ -184,6 +185,8 @@
   const vueForm = () => {
     const f = ui.form, cab = cabinet(f.cab), date = ui.date;
     const champ = (cle, nom, attrs = '') => `<div class="champ"><label for="f-${cle}">${nom}</label><input id="f-${cle}" data-i="form" data-champ="${cle}" value="${h(f[cle])}" autocomplete="off" autocorrect="off" spellcheck="false" ${attrs}></div>`;
+    // Heure et date : on affiche notre propre texte, le sélecteur de l'iPhone est posé dessus (invisible). L'alignement ne dépend plus de lui.
+    const natif = (cle, nom, type, texte, vide, attrs = '') => `<div class="champ"><label for="f-${cle}">${nom}</label><div class="natif"><span id="v-${cle}" class="${texte ? '' : 'vide'}">${h(texte || vide)}</span><input id="f-${cle}" type="${type}" data-i="form" data-champ="${cle}" value="${h(f[cle])}" ${attrs}>${type === 'time' ? `<button type="button" id="x-${cle}" data-a="vide-heure" aria-label="Effacer l’heure" ${texte ? '' : 'hidden'}>${I.croix}</button>` : ''}</div></div>`;
     const dans = f.id && liste().some((p) => p.id === f.id);
     const libelleUne = f.id && patient(f.id).duree === 'une' && !C.termine(patient(f.id), date) ? patient(f.id).au : date;
     return `${enteteExemple()}<button type="button" class="retour" data-a="recule">${I.retour}Annuler</button>
@@ -191,13 +194,17 @@
       <section class="carte">${champ('nom', 'Nom', 'type="text" autocapitalize="words" placeholder="Nom du patient" enterkeyhint="next"')}<div class="sugg" id="s-nom">${suggNoms(f)}</div>
         ${champ('adresse', 'Adresse', `type="text" autocapitalize="sentences" placeholder="Numéro et rue" enterkeyhint="next"`)}<div class="sugg" id="s-adresse">${suggAdresses(f)}</div>
         ${cab.ville ? `<p class="sous" style="margin-top:-4px;font-size:14px">Ville ajoutée pour le GPS : ${h(cab.ville)}. Pour une autre ville, l’écrire ici après une virgule.</p>` : ''}
-        <div class="deux">${champ('etage', 'Étage', 'type="text" placeholder="Étage"')}${champ('avant', 'À voir avant', 'type="time"')}</div></section>
+        <div class="deux">${champ('etage', 'Étage', 'type="text" placeholder="Étage"')}${natif('avant', 'À voir avant', 'time', f.avant && C.heure(f.avant), 'Heure')}</div></section>
       <section class="carte"><div class="champ"><div class="lab">Passage</div>${seg('passage', f.passage, [['m', 'Matin'], ['a', 'Après-midi'], ['d', 'Les deux']])}</div>
         <div class="champ"><div class="lab">Pendant combien de temps</div>${seg('duree', f.duree, [['une', 'Une fois'], ['jusqu', f.duree === 'jusqu' && f.au ? `Jusqu’au ${C.dateCourte(f.au)}` : 'Jusqu’à une date'], ['toujours', 'Toujours']], 'dur')}</div>
-        ${f.duree === 'jusqu' ? champ('au', 'Dernier jour de passage', `type="date" min="${date}"`) : ''}${f.duree === 'une' ? `<p class="sous">Seulement ${h(C.jourLong(libelleUne))}</p>` : ''}</section>
+        ${f.duree === 'jusqu' ? natif('au', 'Dernier jour de passage', 'date', C.estDate(f.au) && C.maj(C.jourLong(f.au)), 'Choisir une date', `min="${date}"`) : ''}${f.duree === 'une' ? `<p class="sous">Seulement ${h(C.jourLong(libelleUne))}</p>` : ''}</section>
       <section class="carte"><div class="champ"><label for="f-savoir">Bon à savoir</label><textarea id="f-savoir" data-i="form" data-champ="savoir" rows="1" placeholder="Consigne pour la visite">${h(f.savoir)}</textarea></div></section>
       ${f.id ? `<div>${dans ? `<button type="button" class="lien" data-a="retire" data-id="${f.id}">Retirer de ${h(nomRelatif(date))} ${nomSlot(ui.slot)} seulement</button><br>` : ''}<button type="button" class="lien rouge" data-a="supprime" data-id="${f.id}">Supprimer du carnet</button></div>` : ''}
       <footer class="bas">${f.erreur ? `<p class="erreur" role="alert" style="text-align:center;padding-bottom:10px">${h(f.erreur)}</p>` : ''}<div>${f.id ? '' : '<button type="button" class="btn clair" data-a="enregistre" data-suite="1">Enregistrer + un autre</button>'}<button type="button" class="btn" data-a="enregistre">Enregistrer</button></div></footer>`;
+  };
+  const afficheHeure = () => {
+    const x = ui.form.avant, v = document.getElementById('v-avant');
+    v.textContent = x ? C.heure(x) : 'Heure'; v.classList.toggle('vide', !x); document.getElementById('x-avant').hidden = !x;
   };
   const enregistre = (suite) => {
     const f = ui.form, date = ui.date, nom = f.nom.trim().replace(/\s+/g, ' ');
@@ -412,6 +419,7 @@
       if (d.champ === 'gps') { change(() => { etat.reglages.gps = d.v; }); return; }
       ui.form[d.champ] = d.v; ui.form.erreur = ''; rendu();
     },
+    'vide-heure': () => { ui.form.avant = ''; document.getElementById('f-avant').value = ''; afficheHeure(); },
     enregistre: (d) => enregistre(!!d.suite),
     retire: (d) => { const p = patient(d.id), q = `${p.nom} : pas ${nomRelatif(ui.date)} ${nomSlot(ui.slot)}`; ui.form = null; avecAnnulation(q, () => C.retire(etat, ui.date, p.cab, ui.slot, [p.id]), recule); },
     supprime: async (d) => {
@@ -523,12 +531,19 @@
     if (glisse.ignore) { glisse.ignore = false; e.preventDefault(); return; }
     const f = A[b.dataset.a]; if (f) f(b.dataset, b);
   });
+  if (!iOS) document.addEventListener('click', (e) => { if (e.target.matches('.natif input') && e.target.showPicker) try { e.target.showPicker(); } catch { /* saisie au clavier */ } });
   document.addEventListener('input', (e) => {
     const c = e.target, i = c.dataset.i; if (!i) return;
     if (c.tagName === 'TEXTAREA' && c.id !== 'edition') agrandit(c);
     if (i === 'form') {
       ui.form[c.dataset.champ] = c.value;
       if (c.dataset.champ === 'nom') document.getElementById('s-nom').innerHTML = suggNoms(ui.form);
+      if (c.dataset.champ === 'avant') afficheHeure();
+      if (c.dataset.champ === 'au') {
+        const ok = C.estDate(c.value), v = document.getElementById('v-au');
+        v.textContent = ok ? C.maj(C.jourLong(c.value)) : 'Choisir une date'; v.classList.toggle('vide', !ok);
+        $app.querySelector('[data-champ=duree][data-v=jusqu]').textContent = ok ? `Jusqu’au ${C.dateCourte(c.value)}` : 'Jusqu’à une date';
+      }
       if (c.dataset.champ === 'adresse') document.getElementById('s-adresse').innerHTML = suggAdresses(ui.form);
     } else if (i === 'cherche') { ui.q = c.value; document.getElementById('carnet').innerHTML = listeCarnet(); } else if (i === 'edition') ui.edition = c.value;
     else if (i === 'rapides') { etat.reglages.rapides = [...new Set(c.value.split('\n').map((x) => x.trim().slice(0, 60)).filter(Boolean))].slice(0, 8); sauve(); } else if (i === 'note') {
@@ -543,7 +558,6 @@
   document.addEventListener('change', (e) => {
     const c = e.target;
     if (c.dataset.i === 'date' && C.estDate(c.value)) { ui.date = c.value; ui.ouverts.clear(); memoVue(); rendu(); }
-    if (c.dataset.i === 'form' && c.dataset.champ === 'au') { ui.form.erreur = ''; rendu(); }
   });
 
   /* ---------- Glisser-déposer au doigt ---------- */

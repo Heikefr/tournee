@@ -2,8 +2,8 @@
 /* Règles de l'appli, sans affichage : dates, ordre des tournées, résumé, sauvegarde. */
 const Coeur = (() => {
   const SLOTS = ['m', 'a'];
-  const JOURS_HISTORIQUE = 31;   // les journées passées sont effacées après ce délai
-  const JOURS_TERMINES = 90;     // les patients terminés sont effacés après ce délai
+  const JOURS_HISTORIQUE = 400;  // les journées passées sont effacées après ce délai
+  const JOURS_TERMINES = 400;    // les patients terminés sont effacés après ce délai
 
   /* ---------- Dates (toujours en heure locale, format AAAA-MM-JJ) ---------- */
   const p2 = (n) => String(n).padStart(2, '0');

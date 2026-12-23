@@ -95,8 +95,16 @@ h1{font-size:clamp(23px,6.6vw,29px);line-height:1.17;font-weight:800;letter-spac
 .champ{display:flex;flex-direction:column;gap:6px;min-width:0}
 .champ>label,.champ>.lab{font-size:14px;line-height:18px;font-weight:700;color:var(--gris2)}
 .champ input,.champ textarea{display:block;width:100%;min-width:0;min-height:48px;padding:0 14px;border:2px solid transparent;border-radius:12px;background:var(--champ);font-size:17px;font-weight:600;-webkit-appearance:none;appearance:none;text-align:left}
-.champ textarea{padding:12px 14px;font-weight:500;font-size:16px;line-height:22px;resize:none}
-.champ input::-webkit-date-and-time-value{text-align:left}
+.champ textarea{padding:11px 14px;line-height:22px;resize:none;overflow:hidden}
+/* Sur iPhone, une zone de texte ajoute 3 px de chaque côté : on les retire pour s'aligner sur les autres cases. */
+@supports (-webkit-touch-callout:none){.champ textarea{padding-left:11px;padding-right:11px}}
+.natif{position:relative;height:48px;display:flex;align-items:center;padding:0 14px;border:2px solid transparent;border-radius:12px;background:var(--champ);font-size:17px;font-weight:600}
+.natif:focus-within{border-color:var(--vert);background:#fff}
+.natif span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.natif .vide{color:#56706C;font-weight:500}
+.champ .natif input{position:absolute;inset:0;height:100%;min-height:0;padding:0;border:0;opacity:0;cursor:pointer}
+.natif button{position:relative;z-index:1;width:40px;height:44px;margin-right:-12px;display:flex;align-items:center;justify-content:center;color:var(--gris)}
+.natif button[hidden]{display:none}
 .champ input:focus,.champ textarea:focus{outline:0;border-color:var(--vert);background:#fff}
 ::placeholder{color:#56706C;opacity:1;font-weight:500}
 .erreur{color:var(--alerte);font-size:14px;font-weight:600}

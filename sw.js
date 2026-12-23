@@ -1,6 +1,6 @@
 'use strict';
 /* Garde l'appli (jamais les patients) en mémoire pour qu'elle s'ouvre sans réseau. */
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const CACHE = `tournee-${VERSION}`;
 const FICHIERS = ['./', 'index.html', 'style.css', 'coeur.js', 'exemple.js', 'app.js', 'manifest.webmanifest', 'icone-180.png', 'icone-192.png', 'icone-512.png'];
 
