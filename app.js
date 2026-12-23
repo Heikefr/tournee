@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  const VERSION = '1.1.0';
+  const VERSION = '1.1.1';
   const CLE = 'tournee.v1', CLE_EX = 'tournee.exemple', CLE_MODE = 'tournee.mode', CLE_VUE = 'tournee.vue';
   const $app = document.getElementById('app'), $toast = document.getElementById('toast'), $dlg = document.getElementById('dialogue');
   const C = Coeur;
@@ -124,6 +124,9 @@
     return `<div class="bandeau"><span>${jours === null ? 'Aucune sauvegarde pour l’instant' : `Dernière sauvegarde il y a ${jours} jours`}</span><button type="button" data-a="sauvegarder">Sauvegarder</button></div>`;
   };
 
+  const lieuDe = (p) => [p.adresse, p.etage].filter(Boolean).join(', ');
+  /* Sous le nom : l'adresse, ou à défaut les soins, pour s'y retrouver. */
+  const sousNom = (p, slot) => { const x = p.adresse ? lieuDe(p) : [p.etage, C.phraseSoins(C.soinsDe(p, slot))].filter(Boolean).join(', '); return x ? `<span class="det">${h(x)}</span>` : ''; };
   const vuePrep = () => {
     const a = auj(), demain = C.plusJours(a, 1), date = ui.date, cab = cabDuJour(date), passe = date < a;
     const entete = `${enteteExemple()}<header class="tete"><div>
@@ -144,7 +147,7 @@
       const complet = b.patients.every((p) => faits[p.id]), num = `<span class="num">${complet ? I.ok : i + 1}</span>`;
       if (b.patients.length === 1) {
         const p = b.patients[0];
-        return `<div class="bloc ${complet ? 'fait' : ''}" data-cle="${h(b.cle)}"><div class="bt">${num}<button type="button" class="qui" data-a="modifier" data-id="${p.id}"><span><span class="nom">${h(p.nom)}</span><span class="det ${p.adresse ? '' : 'manque'}">${h(p.adresse ? [p.adresse, p.etage].filter(Boolean).join(', ') : 'Adresse à compléter')}</span></span>${tags(p, date)}</button>${poignee('bloc', b.cle, p.nom)}</div></div>`;
+        return `<div class="bloc ${complet ? 'fait' : ''}" data-cle="${h(b.cle)}"><div class="bt">${num}<button type="button" class="qui" data-a="modifier" data-id="${p.id}"><span><span class="nom">${h(p.nom)}</span>${sousNom(p, ui.slot)}</span>${tags(p, date)}</button>${poignee('bloc', b.cle, p.nom)}</div></div>`;
       }
       const ouvert = ui.ouverts.has(b.cle), reste = b.patients.filter((p) => !faits[p.id]).length;
       return `<div class="bloc ${complet ? 'fait' : ''}" data-cle="${h(b.cle)}"><div class="bt immeuble">${num}<button type="button" class="qui" data-a="ouvre" data-cle="${h(b.cle)}" aria-expanded="${ouvert}"><span><span class="nom">${h(b.adresse)}</span><span class="det">${b.patients.length} patients${reste < b.patients.length && reste ? `, reste ${reste}` : ''}</span></span><span class="chev">${ouvert ? I.haut : I.bas}</span></button>${poignee('bloc', b.cle, `le ${b.adresse}`)}</div>
@@ -198,7 +201,7 @@
     return `${enteteExemple()}<button type="button" class="retour" data-a="recule">${I.retour}Annuler</button>
       <header><h1>${f.id ? 'Modifier le patient' : 'Ajouter un patient'}</h1><p class="sous">Cabinet ${h(cab.nom)}. Seul le nom est obligatoire.</p></header>
       <section class="carte">${champ('nom', 'Nom', 'type="text" autocapitalize="words" placeholder="Nom du patient" enterkeyhint="next"')}<div class="sugg" id="s-nom">${suggNoms(f)}</div>
-        ${champ('adresse', 'Adresse', `type="text" autocapitalize="sentences" placeholder="Numéro et rue" enterkeyhint="next"`)}<div class="sugg" id="s-adresse">${suggAdresses(f)}</div>
+        ${champ('adresse', 'Adresse, facultatif', `type="text" autocapitalize="sentences" placeholder="Numéro et rue" enterkeyhint="next"`)}<div class="sugg" id="s-adresse">${suggAdresses(f)}</div>
         ${cab.ville ? `<p class="sous" style="margin-top:-4px;font-size:14px">Ville ajoutée pour le GPS : ${h(cab.ville)}. Pour une autre ville, l’écrire ici après une virgule.</p>` : ''}
         <div class="deux">${champ('etage', 'Étage', 'type="text" placeholder="Étage"')}${natif('avant', 'À voir avant', 'time', f.avant && C.heure(f.avant), 'Heure')}</div></section>
       <section class="carte"><div class="champ"><div class="lab">Passage</div>${seg('passage', f.passage, [['m', 'Matin'], ['a', 'Après-midi'], ['d', 'Les deux']])}</div>
@@ -243,9 +246,9 @@
 
   /* ================= Écran 3 : pendant la tournée ================= */
   const contexteLive = () => {
-    const cab = cabDuJour(ui.date), t = C.assureTour(etat, ui.date, cab.id), d = t[ui.slot], l = liste(), bl = C.blocs(l);
+    const cab = cabDuJour(ui.date), t = C.assureTour(etat, ui.date, cab.id), d = t[ui.slot], l = liste(), bl = C.arrets(l);
     const reste = (b) => b.patients.some((p) => !d.faits[p.id]);
-    let i = bl.findIndex((b) => b.cle === d.pos);
+    let i = bl.findIndex((b) => b.cles.includes(d.pos));
     if (i < 0) i = bl.findIndex(reste);
     if (i < 0) i = bl.length - 1;
     const suivant = bl.findIndex((b, j) => j > i && reste(b));
@@ -256,8 +259,9 @@
   const vueLive = () => {
     const { cab, t, d, l, bl, i, suivant } = contexteLive();
     if (!bl.length) return `<button type="button" class="retour" data-a="recule">${I.retour}Liste</button><div class="videtxt"><b>Aucun patient ${nomSlot(ui.slot)}</b></div>`;
-    const b = bl[i], faits = l.filter((p) => d.faits[p.id]).length, seul = b.patients.length === 1, n = nbNotes(t);
-    const courant = ui.note || (b.patients.find((p) => !d.faits[p.id]) || {}).id;
+    const b = bl[i], faits = l.filter((p) => d.faits[p.id]).length, n = nbNotes(t), groupe = b.sans && b.patients.length > 1;
+    // Dans une liste sans adresse, rien ne s'ouvre tout seul : les lignes ne bougent pas quand on coche à la suite.
+    const courant = ui.note || (groupe ? {} : b.patients.find((p) => !d.faits[p.id]) || {}).id;
     const visites = b.patients.map((p) => {
       const fait = !!d.faits[p.id], ouverte = p.id === courant, note = t.notes[p.id] || '';
       const coche = `<button type="button" class="coche" data-a="coche" data-id="${p.id}" aria-pressed="${fait}" aria-label="${h(p.nom)} : ${fait ? 'fait' : 'marquer comme fait'}">${fait ? I.fait : I.afaire}</button>`;
@@ -270,14 +274,13 @@
     let bas;
     if (suivant >= 0) {
       const s = bl[suivant], p = s.patients[0];
-      bas = `<div class="suite"><span>Ensuite</span><b>${h(s.patients.length > 1 ? `${s.adresse}, ${s.patients.length} patients` : [p.nom, p.adresse].filter(Boolean).join(', '))}</b></div><div><button type="button" class="btn" data-a="suivant" data-v="${suivant}">${s.adresse ? `${I.gps}Y aller avec ${gps}` : 'Passer au suivant (sans adresse)'}</button></div>`;
-    } else bas = `<div class="suite"><span>Dernière adresse</span><b>${faits} sur ${l.length} faits</b></div><div><button type="button" class="btn" data-a="termine">Terminer ${ui.slot === 'm' ? 'le matin' : 'l’après-midi'}</button></div>`;
+      bas = `<div class="suite"><span>Ensuite</span><b>${h(s.patients.length > 1 ? `${s.adresse || 'Sans adresse'}, ${s.patients.length} patients` : [p.nom, p.adresse].filter(Boolean).join(', '))}</b></div><div><button type="button" class="btn" data-a="suivant" data-v="${suivant}">${s.adresse ? `${I.gps}Y aller avec ${gps}` : 'Passer à la suite'}</button></div>`;
+    } else bas = `<div class="suite"><span>${bl.length > 1 ? 'Dernier arrêt' : 'Avancement'}</span><b>${faits} sur ${l.length} faits</b></div><div><button type="button" class="btn" data-a="termine">Terminer ${ui.slot === 'm' ? 'le matin' : 'l’après-midi'}</button></div>`;
     return `${enteteExemple()}<div class="barre"><button type="button" class="retour" data-a="recule">${I.retour}Liste ${ui.slot === 'm' ? 'du matin' : 'de l’après-midi'}</button><button type="button" class="pastille" data-a="resume">Résumé${n ? ` · ${pluriel(n, 'note')}` : ''}</button></div>
       <div class="avance"><div role="progressbar" aria-label="Avancement" aria-valuemin="0" aria-valuemax="${l.length}" aria-valuenow="${faits}"><div style="width:${(faits / l.length) * 100}%"></div></div>${faits} ${faits > 1 ? 'faits' : 'fait'} sur ${l.length}</div>
-      <header class="lieu"><div><div class="sous">Adresse ${i + 1} sur ${bl.length}</div><h1>${h(b.adresse || b.patients[0].nom)}</h1></div>${b.adresse ? `<button type="button" class="icone" data-a="gps" data-id="${b.patients[0].id}" aria-label="Itinéraire vers cette adresse avec ${gps}" style="color:var(--vert)">${I.gps}</button>` : ''}</header>
+      <header class="lieu"><div>${bl.length > 1 ? `<div class="sous">Arrêt ${i + 1} sur ${bl.length}</div>` : ''}<h1>${h(b.adresse || (groupe ? (bl.length > 1 ? 'Sans adresse' : `Tournée ${ui.slot === 'm' ? 'du matin' : 'de l’après-midi'}`) : b.patients[0].nom))}</h1></div>${b.adresse ? `<button type="button" class="icone" data-a="gps" data-id="${b.patients[0].id}" aria-label="Itinéraire vers cette adresse avec ${gps}" style="color:var(--vert)">${I.gps}</button>` : ''}</header>
       <div class="visites">${visites}</div>
-      ${bl.length > 1 ? `<div class="barre" style="margin-top:0"><button type="button" class="lien" data-a="pos" data-v="${i - 1}" ${i ? '' : 'disabled style="visibility:hidden"'}>Adresse précédente</button><button type="button" class="lien" data-a="pos" data-v="${i + 1}" ${i < bl.length - 1 ? '' : 'disabled style="visibility:hidden"'}>Adresse suivante</button></div>` : ''}
-      ${seul && !b.adresse ? '<p class="erreur">Adresse à compléter dans la fiche du patient.</p>' : ''}
+      ${bl.length > 1 ? `<div class="barre" style="margin-top:0"><button type="button" class="lien" data-a="pos" data-v="${i - 1}" ${i ? '' : 'disabled style="visibility:hidden"'}>Arrêt précédent</button><button type="button" class="lien" data-a="pos" data-v="${i + 1}" ${i < bl.length - 1 ? '' : 'disabled style="visibility:hidden"'}>Arrêt suivant</button></div>` : ''}
       <footer class="bas">${bas}</footer>`;
   };
   const ouvreGps = (p) => {
@@ -325,7 +328,7 @@
     const q = C.norm(ui.q), a = auj();
     const tous = etat.patients.filter((p) => p.cab === ui.carnet && (!q || C.norm(`${p.nom} ${p.adresse}`).includes(q)));
     const tri = (l) => l.sort((x, y) => C.norm(x.nom.replace(/^(m\.?|mme|mlle|mr) /i, '')).localeCompare(C.norm(y.nom.replace(/^(m\.?|mme|mlle|mr) /i, ''))));
-    const fiche = (p) => `<button type="button" class="rangee" data-a="modifier" data-id="${p.id}"><span style="flex:1;min-width:0;padding:8px 0"><span class="nom">${h(p.nom)}</span><span class="det ${p.adresse ? '' : 'manque'}">${h(p.adresse ? [p.adresse, p.etage].filter(Boolean).join(', ') : 'Adresse à compléter')}</span>${p.soins.length ? `<span class="det fort">${h(C.phraseSoins(p.soins.map((s) => s.n)))}</span>` : ''}</span>${tags(p, '')}</button>`;
+    const fiche = (p) => `<button type="button" class="rangee" data-a="modifier" data-id="${p.id}"><span style="flex:1;min-width:0;padding:8px 0"><span class="nom">${h(p.nom)}</span>${lieuDe(p) ? `<span class="det">${h(lieuDe(p))}</span>` : ''}${p.soins.length ? `<span class="det fort">${h(C.phraseSoins(p.soins.map((s) => s.n)))}</span>` : ''}</span>${tags(p, '')}</button>`;
     const suivis = tri(tous.filter((p) => !C.termine(p, a))), finis = tri(tous.filter((p) => C.termine(p, a)));
     if (!tous.length) return `<div class="videtxt"><b>${q ? 'Personne à ce nom' : 'Aucun patient dans ce cabinet'}</b></div>`;
     return `${suivis.map(fiche).join('')}${finis.length ? `<h2 style="font-size:16px;margin:10px 0 2px">Terminés</h2><p class="sous" style="font-size:14px;margin-bottom:4px">Effacés tout seuls ${C.JOURS_TERMINES} jours après leur dernier passage.</p>${finis.map(fiche).join('')}` : ''}`;
@@ -357,7 +360,7 @@
   const vueJour = () => {
     const [date, idc] = ui.jour.split('|'), fige = !!etat.hist.j[ui.jour], j = donneesJour(), n = C.compte(j), c = cabinet(idc), l = j[ui.jslot], ed = ui.jedit && fige;
     const groupes = new Map();
-    l.forEach((r, i) => { const f = etat.hist.f[r[0]], k = C.norm(f[1]) || `sans ${i}`; if (!groupes.has(k)) groupes.set(k, { adresse: f[1], rangs: [] }); groupes.get(k).rangs.push([r, i, f]); });
+    l.forEach((r, i) => { const f = etat.hist.f[r[0]], k = C.norm(f[1]) || 'sans adresse'; if (!groupes.has(k)) groupes.set(k, { adresse: f[1], rangs: [] }); groupes.get(k).rangs.push([r, i, f]); });
     const rang = ([r, i, f]) => {
       const soins = etat.hist.s[r[1]], fait = r[2] === 1;
       const icone = ed ? `<button type="button" class="coche" data-a="jour-coche" data-i="${i}" aria-pressed="${fait}" aria-label="${h(f[0])} : ${fait ? 'fait' : 'pas fait'}">${fait ? I.fait : I.afaire}</button>` : `<span class="coche" role="img" aria-label="${fait ? 'Fait' : 'Pas coché'}">${fait ? I.fait : I.afaire}</span>`;
@@ -367,7 +370,7 @@
       <header><h1>${h(C.maj(C.jourLong(date)))}</h1><p class="sous">Cabinet ${h(c.nom)}, ${pluriel(n.m + n.a, 'passage')} ${n.m + n.a > 1 ? 'faits' : 'fait'} sur ${n.m + n.a + n.manque}</p></header>
       <div class="onglets" role="group" aria-label="Demi-journée">${C.SLOTS.map((s) => `<button type="button" data-a="jour-slot" data-v="${s}" aria-pressed="${s === ui.jslot}">${s === 'm' ? 'Matin' : 'Après-midi'} · ${n[s]}</button>`).join('')}</div>
       ${fige && n.manque > 3 && !ed ? `<div class="bandeau"><span>${pluriel(n.manque, 'passage')} pas cochés</span><button type="button" data-a="jour-tout">Tout était fait</button></div>` : ''}
-      ${l.length ? `<div class="liste">${[...groupes.values()].map((g) => `<section class="bloc"><h2 class="lieu-passe ${g.adresse ? '' : 'manque'}">${h(g.adresse || 'Sans adresse')}</h2>${g.rangs.map(rang).join('')}</section>`).join('')}</div>` : `<div class="videtxt"><b>Aucun passage ${ui.jslot === 'm' ? 'le matin' : 'l’après-midi'}</b></div>`}
+      ${l.length ? `<div class="liste">${[...groupes.values()].map((g) => `<section class="bloc">${g.adresse || groupes.size > 1 ? `<h2 class="lieu-passe">${h(g.adresse || 'Sans adresse')}</h2>` : ''}${g.rangs.map(rang).join('')}</section>`).join('')}</div>` : `<div class="videtxt"><b>Aucun passage ${ui.jslot === 'm' ? 'le matin' : 'l’après-midi'}</b></div>`}
       ${ed ? '<div><button type="button" class="lien" data-a="jour-ajoute">+ Ajouter un passage</button><br><button type="button" class="lien rouge" data-a="jour-supprime">Supprimer cette journée</button></div>' : ''}
       <footer class="bas"><div>${!fige ? '<button type="button" class="btn" data-a="jour-direct">Ouvrir la tournée du jour</button>' : ed ? '<button type="button" class="btn" data-a="jour-edite">Terminé</button>' : '<button type="button" class="btn clair" style="flex:1" data-a="jour-edite">Corriger cette journée</button>'}</div></footer>`;
   };
@@ -390,7 +393,7 @@
   });
 
   const vueReglages = () => `${enteteExemple()}<button type="button" class="retour" data-a="recule">${I.retour}Retour</button><h1>Réglages</h1>
-    <section class="liste"><h2 style="font-size:16px">Cabinets</h2>${etat.cabinets.map((c) => `<button type="button" class="rangee c${c.couleur}" data-a="cabinet" data-v="${c.id}"><span class="point"></span><span style="flex:1;min-width:0"><span class="nom">${h(c.nom)}</span><span class="det ${c.ville ? '' : 'manque'}">${h(c.ville || 'Ville à compléter pour le GPS')}</span></span><span style="color:var(--vert);padding:0 10px">${I.crayon}</span></button>`).join('')}<button type="button" class="btn clair" data-a="cabinet" data-v="">+ Cabinet</button></section>
+    <section class="liste"><h2 style="font-size:16px">Cabinets</h2>${etat.cabinets.map((c) => `<button type="button" class="rangee c${c.couleur}" data-a="cabinet" data-v="${c.id}"><span class="point"></span><span style="flex:1;min-width:0"><span class="nom">${h(c.nom)}</span><span class="det">${h(c.ville || 'Sans ville, utile seulement au GPS')}</span></span><span style="color:var(--vert);padding:0 10px">${I.crayon}</span></button>`).join('')}<button type="button" class="btn clair" data-a="cabinet" data-v="">+ Cabinet</button></section>
     <section class="carte"><h2>GPS</h2>${seg('gps', etat.reglages.gps, [['google', 'Google Maps'], ['plans', 'Plans'], ['waze', 'Waze']])}</section>
     <section class="carte"><div class="champ"><label for="rapides">Notes rapides, une par ligne</label><textarea id="rapides" data-i="rapides" rows="3">${h(etat.reglages.rapides.join('\n'))}</textarea></div></section>
     <section class="carte"><div class="champ"><label for="lsoins">Boutons de soins, un par ligne</label><textarea id="lsoins" data-i="lsoins" rows="8">${h(etat.reglages.soins.join('\n'))}</textarea></div><p class="sous" style="font-size:14px">Enlever un bouton ne change pas les fiches ni l’historique.</p></section>
@@ -497,8 +500,8 @@
     place: (d) => { const v = Math.min(+d.n, Math.max(1, parseInt(document.getElementById('place').value, 10) || +d.de + 1)) - 1; ferme(); range(d.type, d.cle, +d.de, v); },
     prete: async () => {
       const c = cabJour(); figeOrdre(); C.assureTour(etat, ui.date, c).prete = true; sauve(); rendu();
-      const sans = [...new Set(C.SLOTS.flatMap((s) => liste(s)))].filter((p) => !p.adresse);
-      await demande(`Tournée de ${C.nomJour(ui.date)} prête`, `<p>${pluriel(liste('m').length, 'passage')} le matin, ${liste('a').length} l’après-midi. Ce jour-là, l’appli s’ouvrira directement dessus.</p>${sans.length ? `<p class="erreur">Sans adresse : ${h(sans.map((p) => p.nom).join(', '))}</p>` : ''}`, [['', 'C’est bon']]);
+      const sans = [...new Set(C.SLOTS.flatMap((s) => liste(s)))].filter((p) => !p.adresse), toutes = [...liste('m'), ...liste('a')].some((p) => p.adresse);
+      await demande(`Tournée de ${C.nomJour(ui.date)} prête`, `<p>${pluriel(liste('m').length, 'passage')} le matin, ${liste('a').length} l’après-midi. Ce jour-là, l’appli s’ouvrira directement dessus.</p>${sans.length && toutes ? `<p>Sans adresse, donc sans GPS : ${h(sans.map((p) => p.nom).join(', '))}</p>` : ''}`, [['', 'C’est bon']]);
     },
     commence: () => { const c = cabJour(); figeOrdre(); C.assureTour(etat, ui.date, c).prete = true; sauve(); ui.note = null; va('live'); },
     coche: (d) => change(() => { const { cab, d: dj, bl, i } = contexteLive(); C.coche(etat, ui.date, cab.id, ui.slot, d.id, !dj.faits[d.id]); dj.pos = bl[i].cle; dj.fini = false; ui.note = null; }),
@@ -513,7 +516,7 @@
     suivant: (d) => {
       const { bl, i, d: dj } = contexteLive(), oublies = bl[i].patients.filter((p) => !dj.faits[p.id]).length, s = bl[+d.v];
       change(() => { dj.pos = s.cle; ui.note = null; }); scrollTo(0, 0);
-      if (oublies) toast(`${pluriel(oublies, 'patient')} pas ${oublies > 1 ? 'cochés' : 'coché'} à l’adresse précédente`);
+      if (oublies) toast(`${pluriel(oublies, 'patient')} pas ${oublies > 1 ? 'cochés' : 'coché'} à l’arrêt précédent`);
       if (s.adresse) ouvreGps(s.patients[0]);
     },
     gps: (d) => ouvreGps(patient(d.id)),

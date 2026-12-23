@@ -65,6 +65,16 @@ const Coeur = (() => {
     return res;
   };
 
+  /* Pendant la tournée : les patients sans adresse qui se suivent forment un seul arrêt, une simple liste à cocher. */
+  const arrets = (liste) => {
+    const res = [];
+    for (const b of blocs(liste)) {
+      const d = res[res.length - 1], sans = !norm(b.adresse);
+      if (d && sans && d.sans) { d.patients.push(...b.patients); d.cles.push(b.cle); } else res.push({ ...b, patients: b.patients.slice(), cles: [b.cle], sans });
+    }
+    return res;
+  };
+
   const possibles = (e, date, cab, slot) => e.patients.filter((p) => p.cab === cab && p[slot] && actif(p, date));
 
   /* Liste du jour : ordre du jour s'il existe, sinon dernier ordre connu. Personne n'est oublié en silence. */
@@ -354,7 +364,7 @@ const Coeur = (() => {
   };
 
   return { SLOTS, JOURS_TERMINES, iso, plusJours, estDate, jourLong, jourNum, dateCourte, dateLongue, nomJour, maj, heure, norm, initiales, id, vide, tour, assureTour, actif, termine,
-    cleAdresse, blocs, listeDe, retiresDe, fusionneOrdre, poseListe, deplace, retire, remet, dernierJour, aHistorique, supprimePatient, supprimeCabinet, purge, soinsDe, phraseSoins, rangDans, coche, suitFiche, instantane, archive, compacte, compte, moisHistorique, nbFaits, nonVus, resume,
+    cleAdresse, blocs, arrets, listeDe, retiresDe, fusionneOrdre, poseListe, deplace, retire, remet, dernierJour, aHistorique, supprimePatient, supprimeCabinet, purge, soinsDe, phraseSoins, rangDans, coche, suitFiche, instantane, archive, compacte, compte, moisHistorique, nbFaits, nonVus, resume,
     adresseGps, liensGps, nettoie, chiffre, dechiffre };
 })();
 if (typeof module !== 'undefined') module.exports = Coeur;
