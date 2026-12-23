@@ -168,3 +168,43 @@ dialog .actions .btn{flex:none;width:100%}
 .visite .puces{display:grid;grid-template-columns:repeat(2,minmax(0,auto));gap:6px;justify-content:stretch}
 .visite .puce{padding:4px 8px;font-size:14px;line-height:1.2;text-align:center}
 .nom small{display:inline-block}
+
+/* Soins */
+.titre{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.titre h2,.carte>h2{font-size:17px;font-weight:700}
+.titre span{font-size:14px;color:var(--gris)}
+.soins{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.soins button{min-height:48px;padding:5px 8px;border:1.5px solid var(--bord);border-radius:13px;background:#fff;font-size:15px;font-weight:600;line-height:1.15;overflow-wrap:anywhere}
+.soins button[aria-pressed=true]{background:var(--vert);border-color:var(--vert);color:#fff}
+.ajout{min-height:46px;border:1.5px dashed #8FB3AE;border-radius:13px;color:var(--vert);font-size:15px;font-weight:700}
+.quand{display:grid;grid-template-columns:minmax(0,1fr) 82px 106px;gap:6px;align-items:center}
+.quand span{font-weight:600;overflow-wrap:anywhere}
+.quand button{min-height:44px;border-radius:12px;background:var(--champ);color:var(--gris);font-size:14px;font-weight:600}
+.quand button[aria-pressed=true]{background:var(--vert-p);color:var(--vert-f);font-weight:700}
+.det.fort{color:var(--gris2);font-weight:600}
+
+/* Historique */
+.droite{display:flex;align-items:center;gap:8px}
+.pastille{display:flex;align-items:center;gap:7px}
+.mois{display:flex;align-items:center;justify-content:space-between;padding:4px;border-radius:17px;background:#DCE8E6}
+.mois h2{font-size:17px;font-weight:700}
+.mois button{width:48px;height:44px;border-radius:13px;background:#fff;color:var(--vert);display:flex;align-items:center;justify-content:center}
+.mois button:disabled{background:none;color:#8FA8A5}
+.cabs.serre{grid-template-columns:repeat(auto-fit,minmax(76px,1fr))}
+.cab.tous{background:#fff;color:var(--encre)}.cab.tous[aria-pressed=true]{background:var(--encre);color:#fff}
+.total{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:15px;color:var(--gris)}
+.total b{font-size:22px;font-weight:800;color:var(--encre)}
+.rangee .jourbloc{width:52px;height:52px;margin:8px 0 8px -4px;border-radius:14px;background:var(--cp);color:var(--cf);font-size:20px;line-height:23px;font-weight:800;display:flex;flex-direction:column;align-items:center;justify-content:center;flex:none}
+.jourbloc small{font-size:12px;line-height:14px;font-weight:600}
+.nb{font-size:20px;font-weight:800}
+.det.oubli{color:#8A4300;font-weight:600}
+.lieu-passe{padding:11px 14px;background:var(--vert-p);font-size:16px;line-height:21px;font-weight:700;overflow-wrap:anywhere}
+.lieu-passe.manque{color:var(--alerte)}
+.passe{display:flex;align-items:center;gap:6px;min-height:60px;padding:0 10px 0 2px}
+.passe .coche{width:48px;height:48px;display:flex;align-items:center;justify-content:center;flex:none}
+.passe .txt{flex:1;min-width:0;padding:8px 0}
+.passe .nom small{font-size:14px;font-weight:400;color:var(--gris);display:inline-block}
+.passe .apercu{display:block;font-size:14px;line-height:19px;font-weight:600;color:#5E4700;overflow-wrap:anywhere}
+.passe.non{background:#FFF6DA}.passe.non .det{color:#5E4700;font-weight:600}.passe.non svg circle{stroke:#8A6A00}
+.passe .oui{min-height:44px;padding:0 14px;border-radius:12px;background:#5E4700;color:#fff;font-size:14px;font-weight:700;white-space:nowrap}
+.passe .noter{min-width:56px;height:46px;color:var(--vert);font-size:14px;font-weight:700}

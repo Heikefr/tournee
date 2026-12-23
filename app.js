@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  const VERSION = '1.0.1';
+  const VERSION = '1.1.0';
   const CLE = 'tournee.v1', CLE_EX = 'tournee.exemple', CLE_MODE = 'tournee.mode', CLE_VUE = 'tournee.vue';
   const $app = document.getElementById('app'), $toast = document.getElementById('toast'), $dlg = document.getElementById('dialogue');
   const C = Coeur;
@@ -29,7 +29,7 @@
 
   /* ---------- Contexte d'affichage ---------- */
   const auj = () => C.iso(new Date());
-  const ui = { date: null, slot: 'm', ouverts: new Set(), note: null, form: null, q: '', carnet: null, complet: true, edition: null, rappel: true };
+  const ui = { date: null, slot: 'm', ouverts: new Set(), note: null, form: null, q: '', carnet: null, complet: true, edition: null, rappel: true, mois: null, hcab: '', jour: null, jslot: 'm', jedit: false };
   let vue = 'prep', profondeur = 0, jourAffiche = auj();
   const defilements = {};
 
@@ -57,6 +57,7 @@
     ok: svg('<path d="M5 12.500l4.500 4.500L19 7.500"/>', 17, 3),
     carnet: svg('<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c.6-3.600 3.200-5.500 6.500-5.500s5.900 1.900 6.500 5.500"/><path d="M16 4.800a3.500 3.500 0 0 1 0 6.400M18.500 15.200c1.700.9 2.700 2.500 3 4.800"/>', 22, 2),
     reglages: svg('<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.300"/><circle cx="8" cy="17" r="2.300"/>', 22, 2),
+    histo: svg('<path d="M4 12a8 8 0 1 0 2.600-5.900L4 8.500M4 4v4.500h4.500M12 8v4.500l3 2"/>', 22, 2),
     gps: '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M20.500 3.500L3 10.700l7.700 2.600 2.600 7.700z"/></svg>',
     croix: svg('<path d="M7 7l10 10M17 7L7 17"/>', 18, 2.6),
     crayon: svg('<path d="M4 20l1-4.500L16.500 4 20 7.500 8.500 19z"/>', 17, 2.3), envoi: svg('<path d="M12 15V3.500M7.500 7.500L12 3l4.500 4.500M6 11.500H5V21h14v-9.500h-1"/>', 20, 2.3),
@@ -102,14 +103,15 @@
   /* ---------- Navigation (le geste « retour » de l'iPhone fonctionne aussi) ---------- */
   history.scrollRestoration = 'manual';
   const memoVue = () => ecris(CLE_VUE, JSON.stringify({ vue, date: ui.date, slot: ui.slot }));
-  const va = (v) => { defilements[profondeur] = scrollY; profondeur++; vue = v; history.pushState({ vue, n: profondeur }, ''); memoVue(); rendu(); scrollTo(0, 0); };
+  const va = (v) => { $toast.classList.remove('vu'); defilements[profondeur] = scrollY; profondeur++; vue = v; history.pushState({ vue, n: profondeur }, ''); memoVue(); rendu(); scrollTo(0, 0); };
   const accueil = () => { vue = 'prep'; history.replaceState({ vue, n: profondeur }, ''); memoVue(); rendu(); scrollTo(0, 0); };
   const recule = () => { if (profondeur > 0) history.back(); else accueil(); };
   addEventListener('popstate', (e) => {
     const s = e.state || { vue: 'prep', n: 0 };
     vue = s.vue; profondeur = s.n || 0;
     if (vue === 'form' && !ui.form) vue = 'prep';
-    ui.edition = null; if ($dlg.open) ferme();
+    if (vue === 'jour' && !ui.jour) vue = 'histo';
+    ui.jedit = false; ui.edition = null; if ($dlg.open) ferme();
     memoVue(); rendu(); scrollTo(0, defilements[profondeur] || 0);
   });
 
@@ -154,7 +156,8 @@
     const nbFaits = t ? C.SLOTS.reduce((n, s) => n + Object.keys(t[s].faits).length, 0) : 0;
     const fini = t && t.m.fini && t.a.fini;
     let principal;
-    if (passe || fini) principal = '<button type="button" class="btn" data-a="resume">Voir le résumé</button>';
+    if (passe && etat.hist.j[`${date}|${cab.id}`]) principal = '<button type="button" class="btn clair" data-a="resume">Résumé</button><button type="button" class="btn" data-a="voir-jour">Voir la journée</button>';
+    else if (passe || fini) principal = '<button type="button" class="btn" data-a="resume">Voir le résumé</button>';
     else if (date === a) principal = `<button type="button" class="btn" data-a="commence" ${l.length ? '' : 'disabled'}>${nbFaits ? 'Continuer la tournée' : 'Commencer la tournée'}</button>`;
     else principal = `<button type="button" class="btn" data-a="prete" ${liste('m').length + liste('a').length ? '' : 'disabled'}>${t && t.prete ? `${I.ok}Tournée prête` : 'La tournée est prête'}</button>`;
     return `${entete}${rappelSauvegarde()}${cabs}${onglets}${ligne}<div class="liste" id="liste">${corps}</div>${vide}${horsListe}
@@ -162,10 +165,10 @@
   };
 
   /* ================= Écran 2 : ajouter ou modifier un patient ================= */
-  const formVide = (cab) => ({ id: null, cab, nom: '', adresse: '', etage: '', avant: '', passage: ui.slot, duree: 'toujours', au: '', savoir: '', erreur: '' });
+  const formVide = (cab) => ({ id: null, cab, nom: '', adresse: '', etage: '', avant: '', passage: ui.slot, duree: 'toujours', au: '', savoir: '', soins: [], erreur: '' });
   const formDe = (p) => {
     const t = C.termine(p, ui.date);
-    return { id: p.id, cab: p.cab, nom: p.nom, adresse: p.adresse, etage: p.etage, avant: p.avant, passage: p.m && p.a ? 'd' : p.m ? 'm' : 'a', duree: t ? 'une' : p.duree, au: p.duree === 'jusqu' && !t ? p.au : '', savoir: p.savoir, erreur: '' };
+    return { id: p.id, cab: p.cab, nom: p.nom, adresse: p.adresse, etage: p.etage, avant: p.avant, passage: p.m && p.a ? 'd' : p.m ? 'm' : 'a', duree: t ? 'une' : p.duree, au: p.duree === 'jusqu' && !t ? p.au : '', savoir: p.savoir, soins: p.soins.map((s) => ({ n: s.n, m: s.m || !p.m, a: s.a || !p.a })), erreur: '' };
   };
   const suggNoms = (f) => {
     const q = C.norm(f.nom); if (f.id || q.length < 2) return '';
@@ -182,6 +185,9 @@
     return [...vus].filter(([k, o]) => (q ? k.includes(q) : o.n > 1)).slice(0, q ? 3 : 2)
       .map(([, o]) => `<button type="button" data-a="adresse" data-v="${h(o.adresse)}">${h(o.adresse)} <small>${pluriel(o.n, 'patient')}</small></button>`).join('');
   };
+  const boutonsSoins = (choisis) => `<div class="soins">${[...new Set([...etat.reglages.soins, ...choisis])].map((n) => `<button type="button" data-a="soin" data-v="${h(n)}" aria-pressed="${choisis.includes(n)}">${h(n)}</button>`).join('')}</div>`;
+  const carteSoins = (f) => `<section class="carte"><div class="titre"><h2>Soins</h2><span>plusieurs choix possibles</span></div>${boutonsSoins(f.soins.map((s) => s.n))}<button type="button" class="ajout" data-a="autre-soin">+ Autre soin</button></section>
+    ${f.passage === 'd' && f.soins.length ? `<section class="carte"><h2>Quel soin à quel passage ?</h2><div class="quand">${f.soins.map((s, i) => `<span>${h(s.n)}</span>${C.SLOTS.map((x) => `<button type="button" data-a="soin-quand" data-i="${i}" data-s="${x}" aria-pressed="${s[x]}" aria-label="${h(s.n)}, ${nomSlot(x)}">${x === 'm' ? 'Matin' : 'Après-midi'}</button>`).join('')}`).join('')}</div></section>` : ''}`;
   const vueForm = () => {
     const f = ui.form, cab = cabinet(f.cab), date = ui.date;
     const champ = (cle, nom, attrs = '') => `<div class="champ"><label for="f-${cle}">${nom}</label><input id="f-${cle}" data-i="form" data-champ="${cle}" value="${h(f[cle])}" autocomplete="off" autocorrect="off" spellcheck="false" ${attrs}></div>`;
@@ -198,8 +204,9 @@
       <section class="carte"><div class="champ"><div class="lab">Passage</div>${seg('passage', f.passage, [['m', 'Matin'], ['a', 'Après-midi'], ['d', 'Les deux']])}</div>
         <div class="champ"><div class="lab">Pendant combien de temps</div>${seg('duree', f.duree, [['une', 'Une fois'], ['jusqu', f.duree === 'jusqu' && f.au ? `Jusqu’au ${C.dateCourte(f.au)}` : 'Jusqu’à une date'], ['toujours', 'Toujours']], 'dur')}</div>
         ${f.duree === 'jusqu' ? natif('au', 'Dernier jour de passage', 'date', C.estDate(f.au) && C.maj(C.jourLong(f.au)), 'Choisir une date', `min="${date}"`) : ''}${f.duree === 'une' ? `<p class="sous">Seulement ${h(C.jourLong(libelleUne))}</p>` : ''}</section>
+      ${carteSoins(f)}
       <section class="carte"><div class="champ"><label for="f-savoir">Bon à savoir</label><textarea id="f-savoir" data-i="form" data-champ="savoir" rows="1" placeholder="Consigne pour la visite">${h(f.savoir)}</textarea></div></section>
-      ${f.id ? `<div>${dans ? `<button type="button" class="lien" data-a="retire" data-id="${f.id}">Retirer de ${h(nomRelatif(date))} ${nomSlot(ui.slot)} seulement</button><br>` : ''}<button type="button" class="lien rouge" data-a="supprime" data-id="${f.id}">Supprimer du carnet</button></div>` : ''}
+      ${f.id ? `<div>${dans ? `<button type="button" class="lien" data-a="retire" data-id="${f.id}">Retirer ${date === auj() ? 'd’' : date === C.plusJours(auj(), 1) ? 'de ' : 'du '}${h(nomRelatif(date))} ${nomSlot(ui.slot)} seulement</button><br>` : ''}<button type="button" class="lien rouge" data-a="supprime" data-id="${f.id}">Supprimer du carnet</button></div>` : ''}
       <footer class="bas">${f.erreur ? `<p class="erreur" role="alert" style="text-align:center;padding-bottom:10px">${h(f.erreur)}</p>` : ''}<div>${f.id ? '' : '<button type="button" class="btn clair" data-a="enregistre" data-suite="1">Enregistrer + un autre</button>'}<button type="button" class="btn" data-a="enregistre">Enregistrer</button></div></footer>`;
   };
   const afficheHeure = () => {
@@ -216,9 +223,10 @@
     const p = ancien || { id: C.id(), cab: f.cab, du: date };
     const reprise = ancien && (C.termine(ancien, date) || ancien.du > date);
     const au = f.duree === 'toujours' ? null : f.duree === 'jusqu' ? f.au : ancien && ancien.duree === 'une' && !reprise ? ancien.au : date;
-    Object.assign(p, { nom, adresse: f.adresse.trim().replace(/\s+/g, ' '), etage: f.etage.trim(), avant: f.avant, m: f.passage !== 'a', a: f.passage !== 'm', duree: f.duree, au, savoir: f.savoir.trim() });
+    Object.assign(p, { nom, adresse: f.adresse.trim().replace(/\s+/g, ' '), etage: f.etage.trim(), avant: f.avant, m: f.passage !== 'a', a: f.passage !== 'm', duree: f.duree, au, savoir: f.savoir.trim(),
+      soins: f.soins.map((s) => ({ n: s.n, m: f.passage === 'd' ? s.m : f.passage === 'm', a: f.passage === 'd' ? s.a : f.passage === 'a' })) });
     if (reprise) p.du = date;
-    if (!ancien) etat.patients.push(p);
+    if (!ancien) etat.patients.push(p); else C.suitFiche(etat, auj(), p);
     const duJour = cabDuJour(date);
     if (duJour && duJour.id === p.cab && date >= auj()) {
       for (const s of C.SLOTS) if (p[s] && C.actif(p, date)) {
@@ -254,7 +262,7 @@
       const fait = !!d.faits[p.id], ouverte = p.id === courant, note = t.notes[p.id] || '';
       const coche = `<button type="button" class="coche" data-a="coche" data-id="${p.id}" aria-pressed="${fait}" aria-label="${h(p.nom)} : ${fait ? 'fait' : 'marquer comme fait'}">${fait ? I.fait : I.afaire}</button>`;
       const infos = [p.avant ? `<span class="tag h">avant ${C.heure(p.avant)}</span>` : '', p.duree !== 'toujours' && p.au === ui.date ? '<span class="tag d">dernier jour</span>' : ''].join('');
-      const txt = `<div class="txt"><span class="nom">${h(p.nom)} <small>${h(p.etage)}</small></span>${p.savoir ? `<span class="det">${h(p.savoir)}</span>` : ''}${!ouverte && note.trim() ? `<span class="apercu">${h(lignesNote(note).join(' ; '))}</span>` : ''}</div>`;
+      const txt = `<div class="txt"><span class="nom">${h(p.nom)} <small>${h(p.etage)}</small></span>${C.soinsDe(p, ui.slot).length ? `<span class="det fort">${h(C.phraseSoins(C.soinsDe(p, ui.slot)))}</span>` : ''}${p.savoir ? `<span class="det">${h(p.savoir)}</span>` : ''}${!ouverte && note.trim() ? `<span class="apercu">${h(lignesNote(note).join(' ; '))}</span>` : ''}</div>`;
       return `<div class="visite ${fait ? 'faite' : ''} ${ouverte ? 'ouverte' : ''}"><div class="haut">${coche}${txt}${infos}${ouverte ? '' : `<button type="button" class="noter" data-a="note" data-id="${p.id}" aria-label="Noter pour ${h(p.nom)}">${note.trim() ? 'Note' : 'Noter'}</button>`}</div>
         ${ouverte ? `<div class="note"><div class="champ"><label for="note">Note pour demain</label><textarea id="note" data-i="note" data-id="${p.id}" rows="1" placeholder="Rien de particulier">${h(note)}</textarea></div><div class="puces">${etat.reglages.rapides.map((r) => `<button type="button" class="puce" data-a="rapide" data-id="${p.id}" data-v="${h(r)}" aria-pressed="${lignesNote(note).includes(r)}">${h(r)}</button>`).join('')}</div></div>` : ''}</div>`;
     }).join('');
@@ -277,7 +285,7 @@
     const l = C.liensGps(etat.reglages.gps, adr);
     if (!iOS) { window.open(l.web, '_blank', 'noopener'); return; }
     const lien = document.createElement('a'); lien.href = l.appli; lien.click();
-    setTimeout(() => { if (!document.hidden && document.hasFocus()) toast(`${l.nom} ne s’ouvre pas ?`, { t: 'Ouvrir sur le web', f: () => window.open(l.web, '_blank', 'noopener') }); }, 2500);
+    setTimeout(() => { if (!document.hidden && document.hasFocus()) toast(`${l.nom} ne s’ouvre pas ?`, { t: 'Ouvrir sur le web', f: () => window.open(l.web, '_blank', 'noopener') }); }, 2500);
   };
 
   /* ================= Écran 4 : résumé ================= */
@@ -317,23 +325,76 @@
     const q = C.norm(ui.q), a = auj();
     const tous = etat.patients.filter((p) => p.cab === ui.carnet && (!q || C.norm(`${p.nom} ${p.adresse}`).includes(q)));
     const tri = (l) => l.sort((x, y) => C.norm(x.nom.replace(/^(m\.?|mme|mlle|mr) /i, '')).localeCompare(C.norm(y.nom.replace(/^(m\.?|mme|mlle|mr) /i, ''))));
-    const fiche = (p) => `<button type="button" class="rangee" data-a="modifier" data-id="${p.id}"><span style="flex:1;min-width:0;padding:8px 0"><span class="nom">${h(p.nom)}</span><span class="det ${p.adresse ? '' : 'manque'}">${h(p.adresse ? [p.adresse, p.etage].filter(Boolean).join(', ') : 'Adresse à compléter')}</span></span>${tags(p, '')}</button>`;
+    const fiche = (p) => `<button type="button" class="rangee" data-a="modifier" data-id="${p.id}"><span style="flex:1;min-width:0;padding:8px 0"><span class="nom">${h(p.nom)}</span><span class="det ${p.adresse ? '' : 'manque'}">${h(p.adresse ? [p.adresse, p.etage].filter(Boolean).join(', ') : 'Adresse à compléter')}</span>${p.soins.length ? `<span class="det fort">${h(C.phraseSoins(p.soins.map((s) => s.n)))}</span>` : ''}</span>${tags(p, '')}</button>`;
     const suivis = tri(tous.filter((p) => !C.termine(p, a))), finis = tri(tous.filter((p) => C.termine(p, a)));
     if (!tous.length) return `<div class="videtxt"><b>${q ? 'Personne à ce nom' : 'Aucun patient dans ce cabinet'}</b></div>`;
     return `${suivis.map(fiche).join('')}${finis.length ? `<h2 style="font-size:16px;margin:10px 0 2px">Terminés</h2><p class="sous" style="font-size:14px;margin-bottom:4px">Effacés tout seuls ${C.JOURS_TERMINES} jours après leur dernier passage.</p>${finis.map(fiche).join('')}` : ''}`;
   };
   const vueCarnet = () => {
     if (!cabinet(ui.carnet)) ui.carnet = (cabDuJour(ui.date) || etat.cabinets[0]).id;
-    return `${enteteExemple()}<div class="barre"><button type="button" class="retour" data-a="recule">${I.retour}Retour</button><button type="button" class="icone" data-a="reglages" aria-label="Réglages">${I.reglages}</button></div><h1>Carnet des patients</h1>
+    return `${enteteExemple()}<div class="barre"><button type="button" class="retour" data-a="recule">${I.retour}Retour</button><span class="droite"><button type="button" class="pastille" data-a="histo">${I.histo}Historique</button><button type="button" class="icone" data-a="reglages" aria-label="Réglages">${I.reglages}</button></span></div><h1>Carnet des patients</h1>
       ${etat.cabinets.length > 1 ? `<div class="cabs" role="group" aria-label="Cabinet">${etat.cabinets.map((c) => `<button type="button" class="cab c${c.couleur}" data-a="cab-carnet" data-v="${c.id}" aria-pressed="${c.id === ui.carnet}">${h(c.nom)}</button>`).join('')}</div>` : ''}
       <div class="champ"><label for="q" class="sr">Chercher un patient</label><input id="q" type="search" data-i="cherche" value="${h(ui.q)}" placeholder="Chercher un nom ou une adresse" autocomplete="off" autocorrect="off" style="background:#fff"></div>
       <div class="liste" id="carnet">${listeCarnet()}</div><footer class="bas"><div><button type="button" class="btn" data-a="nouveau-carnet">+ Patient</button></div></footer>`;
   };
+  /* ================= Historique ================= */
+  const moisDecale = (m, n) => { const [a, b] = m.split('-').map(Number), d = new Date(a, b - 1 + n, 1, 12); return C.iso(d).slice(0, 7); };
+  const nomMois = (m) => C.maj(new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' }).format(new Date(+m.slice(0, 4), +m.slice(5) - 1, 1, 12)));
+  const vueHisto = () => {
+    const a = auj(), l = C.moisHistorique(etat, ui.mois, ui.hcab, a), total = l.reduce((n, r) => n + r.m + r.a, 0);
+    const premier = Object.keys(etat.hist.j).map((k) => k.slice(0, 7)).sort()[0] || ui.mois;
+    const jours = new Set(l.map((r) => r.date)).size;
+    return `${enteteExemple()}<button type="button" class="retour" data-a="recule">${I.retour}Retour</button><h1>Historique</h1>
+      <div class="mois"><button type="button" data-a="mois" data-v="-1" aria-label="Mois précédent" ${ui.mois > premier ? '' : 'disabled'}>${I.retour}</button><h2 aria-live="polite">${h(nomMois(ui.mois))}</h2><button type="button" data-a="mois" data-v="1" aria-label="Mois suivant" ${ui.mois < a.slice(0, 7) ? '' : 'disabled'}>${I.suivant}</button></div>
+      ${etat.cabinets.length > 1 ? `<div class="cabs serre" role="group" aria-label="Cabinet"><button type="button" class="cab tous" data-a="cab-histo" data-v="" aria-pressed="${!ui.hcab}">Tous</button>${etat.cabinets.map((c) => `<button type="button" class="cab c${c.couleur}" data-a="cab-histo" data-v="${c.id}" aria-pressed="${ui.hcab === c.id}">${h(c.nom)}</button>`).join('')}</div>` : ''}
+      ${l.length ? `<div class="total"><b>${pluriel(total, 'passage')}</b><span>${jours > 1 ? `${jours} jours travaillés` : '1 jour travaillé'}</span></div>
+      <div class="liste">${l.map((r) => { const c = cabinet(r.cab), [js, jn] = [new Intl.DateTimeFormat('fr-FR', { weekday: 'short' }).format(new Date(`${r.date}T12:00`)), +r.date.slice(8)];
+        return `<button type="button" class="rangee c${c.couleur}" data-a="ouvre-jour" data-k="${r.k}"><span class="jourbloc"><small>${h(js)}</small>${jn}</span><span style="flex:1;min-width:0"><span class="nom">Cabinet ${h(c.nom)}</span><span class="det ${r.manque && !r.jour ? 'oubli' : ''}">${r.jour ? 'En cours aujourd’hui' : r.manque ? `${pluriel(r.manque, 'passage')} pas ${r.manque > 1 ? 'cochés' : 'coché'}` : `${r.m} matin, ${r.a} après-midi`}</span></span><b class="nb">${r.m + r.a}</b><span style="color:#6B827F;padding-right:4px">${I.suivant}</span></button>`; }).join('')}</div>`
+    : `<div class="videtxt"><b>Rien ce mois-ci</b><span>Une journée apparaît ici dès qu’un patient est coché pendant la tournée.</span></div>`}`;
+  };
+  const donneesJour = () => { const [d, c] = ui.jour.split('|'); return etat.hist.j[ui.jour] || C.instantane(etat, d, c); };
+  const ligneJour = (s = ui.jslot) => donneesJour()[s];
+  const vueJour = () => {
+    const [date, idc] = ui.jour.split('|'), fige = !!etat.hist.j[ui.jour], j = donneesJour(), n = C.compte(j), c = cabinet(idc), l = j[ui.jslot], ed = ui.jedit && fige;
+    const groupes = new Map();
+    l.forEach((r, i) => { const f = etat.hist.f[r[0]], k = C.norm(f[1]) || `sans ${i}`; if (!groupes.has(k)) groupes.set(k, { adresse: f[1], rangs: [] }); groupes.get(k).rangs.push([r, i, f]); });
+    const rang = ([r, i, f]) => {
+      const soins = etat.hist.s[r[1]], fait = r[2] === 1;
+      const icone = ed ? `<button type="button" class="coche" data-a="jour-coche" data-i="${i}" aria-pressed="${fait}" aria-label="${h(f[0])} : ${fait ? 'fait' : 'pas fait'}">${fait ? I.fait : I.afaire}</button>` : `<span class="coche" role="img" aria-label="${fait ? 'Fait' : 'Pas coché'}">${fait ? I.fait : I.afaire}</span>`;
+      return `<div class="passe ${fait ? '' : 'non'}">${icone}<div class="txt"><span class="nom">${h(f[0])} <small>${h(f[2])}</small></span><span class="det">${fait || ed ? h(soins.length ? C.phraseSoins(soins) : 'Soin non précisé') : 'Pas coché'}</span>${r[3] ? `<span class="apercu">Note : ${h(r[3])}</span>` : ''}</div>${ed ? `<button type="button" class="noter" data-a="jour-soins" data-i="${i}" aria-label="Changer les soins de ${h(f[0])}">Soins</button>` : !fait && fige ? `<button type="button" class="oui" data-a="jour-coche" data-i="${i}">C’était fait</button>` : ''}</div>`;
+    };
+    return `${enteteExemple()}<button type="button" class="retour" data-a="recule">${I.retour}Retour</button>
+      <header><h1>${h(C.maj(C.jourLong(date)))}</h1><p class="sous">Cabinet ${h(c.nom)}, ${pluriel(n.m + n.a, 'passage')} ${n.m + n.a > 1 ? 'faits' : 'fait'} sur ${n.m + n.a + n.manque}</p></header>
+      <div class="onglets" role="group" aria-label="Demi-journée">${C.SLOTS.map((s) => `<button type="button" data-a="jour-slot" data-v="${s}" aria-pressed="${s === ui.jslot}">${s === 'm' ? 'Matin' : 'Après-midi'} · ${n[s]}</button>`).join('')}</div>
+      ${fige && n.manque > 3 && !ed ? `<div class="bandeau"><span>${pluriel(n.manque, 'passage')} pas cochés</span><button type="button" data-a="jour-tout">Tout était fait</button></div>` : ''}
+      ${l.length ? `<div class="liste">${[...groupes.values()].map((g) => `<section class="bloc"><h2 class="lieu-passe ${g.adresse ? '' : 'manque'}">${h(g.adresse || 'Sans adresse')}</h2>${g.rangs.map(rang).join('')}</section>`).join('')}</div>` : `<div class="videtxt"><b>Aucun passage ${ui.jslot === 'm' ? 'le matin' : 'l’après-midi'}</b></div>`}
+      ${ed ? '<div><button type="button" class="lien" data-a="jour-ajoute">+ Ajouter un passage</button><br><button type="button" class="lien rouge" data-a="jour-supprime">Supprimer cette journée</button></div>' : ''}
+      <footer class="bas"><div>${!fige ? '<button type="button" class="btn" data-a="jour-direct">Ouvrir la tournée du jour</button>' : ed ? '<button type="button" class="btn" data-a="jour-edite">Terminé</button>' : '<button type="button" class="btn clair" style="flex:1" data-a="jour-edite">Corriger cette journée</button>'}</div></footer>`;
+  };
+  const demandeSoin = () => new Promise((res) => {
+    fenetre('<h2>Autre soin</h2><div class="champ"><label for="n-soin">Nom du soin</label><input id="n-soin" maxlength="40" autocomplete="off" autocapitalize="sentences"></div><p class="sous">Il devient un bouton pour tous les patients. La liste se modifie dans les réglages.</p><div class="actions"><button type="button" class="btn" id="n-ok">Ajouter</button><button type="button" class="btn clair" data-a="ferme">Annuler</button></div>');
+    reponse = res; const champ = document.getElementById('n-soin'); champ.focus();
+    document.getElementById('n-ok').onclick = () => {
+      const brut = champ.value.trim().replace(/\s+/g, ' '); if (!brut) { champ.focus(); return; }
+      const n = etat.reglages.soins.find((x) => C.norm(x) === C.norm(brut)) || C.maj(brut);
+      if (!etat.reglages.soins.includes(n)) { etat.reglages.soins.push(n); sauve(); }
+      ferme(n);
+    };
+  });
+  const choisitSoins = (nom, actuels) => new Promise((res) => {
+    const l = actuels.slice();
+    fenetre(`<h2>Soins de ${h(nom)}</h2>${boutonsSoins(l).replaceAll('data-a="soin"', 'data-soin')}<div class="actions"><button type="button" class="btn" id="s-ok">Valider</button><button type="button" class="btn clair" data-a="ferme">Annuler</button></div>`);
+    reponse = res;
+    $dlg.querySelectorAll('[data-soin]').forEach((b) => { b.onclick = () => { const n = b.dataset.v, i = l.indexOf(n); if (i < 0) l.push(n); else l.splice(i, 1); b.setAttribute('aria-pressed', String(i < 0)); }; });
+    document.getElementById('s-ok').onclick = () => ferme(l);
+  });
+
   const vueReglages = () => `${enteteExemple()}<button type="button" class="retour" data-a="recule">${I.retour}Retour</button><h1>Réglages</h1>
     <section class="liste"><h2 style="font-size:16px">Cabinets</h2>${etat.cabinets.map((c) => `<button type="button" class="rangee c${c.couleur}" data-a="cabinet" data-v="${c.id}"><span class="point"></span><span style="flex:1;min-width:0"><span class="nom">${h(c.nom)}</span><span class="det ${c.ville ? '' : 'manque'}">${h(c.ville || 'Ville à compléter pour le GPS')}</span></span><span style="color:var(--vert);padding:0 10px">${I.crayon}</span></button>`).join('')}<button type="button" class="btn clair" data-a="cabinet" data-v="">+ Cabinet</button></section>
     <section class="carte"><h2>GPS</h2>${seg('gps', etat.reglages.gps, [['google', 'Google Maps'], ['plans', 'Plans'], ['waze', 'Waze']])}</section>
     <section class="carte"><div class="champ"><label for="rapides">Notes rapides, une par ligne</label><textarea id="rapides" data-i="rapides" rows="3">${h(etat.reglages.rapides.join('\n'))}</textarea></div></section>
-    <section class="carte"><h2>Sauvegarde</h2><p class="sous">Les patients sont uniquement sur cet appareil. Le fichier de sauvegarde est protégé par un mot de passe.${etat.sauvegarde ? ` Dernière : ${h(C.dateLongue(C.iso(new Date(etat.sauvegarde))))}.` : ''}</p><button type="button" class="btn" data-a="sauvegarder" ${exemple ? 'disabled' : ''}>Sauvegarder</button><button type="button" class="btn clair" data-a="restaurer" ${exemple ? 'disabled' : ''}>Restaurer un fichier</button></section>
+    <section class="carte"><div class="champ"><label for="lsoins">Boutons de soins, un par ligne</label><textarea id="lsoins" data-i="lsoins" rows="8">${h(etat.reglages.soins.join('\n'))}</textarea></div><p class="sous" style="font-size:14px">Enlever un bouton ne change pas les fiches ni l’historique.</p></section>
+    <section class="carte"><h2>Sauvegarde</h2><p class="sous">Les patients et l’historique (gardé 13 mois) sont uniquement sur cet appareil. Le fichier de sauvegarde est protégé par un mot de passe.${etat.sauvegarde ? ` Dernière : ${h(C.dateLongue(C.iso(new Date(etat.sauvegarde))))}.` : ''}</p><button type="button" class="btn" data-a="sauvegarder" ${exemple ? 'disabled' : ''}>Sauvegarder</button><button type="button" class="btn clair" data-a="restaurer" ${exemple ? 'disabled' : ''}>Restaurer un fichier</button></section>
     <div>${exemple ? '' : '<button type="button" class="lien" data-a="exemple">Essayer avec des patients inventés</button><br><button type="button" class="lien rouge" data-a="efface">Tout effacer</button>'}<p class="sous" style="font-size:14px;margin-top:8px">Version ${VERSION}</p></div>`;
 
   const vueInstall = () => `<header style="padding-top:24px"><h1>Installer l’appli Tournée</h1></header><section class="carte"><p>À faire une seule fois, dans Safari :</p><p><b>1.</b> Toucher le bouton <b>Partager</b> (il peut être caché derrière les trois points).</p><p><b>2.</b> Choisir <b>Sur l’écran d’accueil</b>, puis <b>Ajouter</b>.</p><p><b>3.</b> Ouvrir l’appli avec sa nouvelle icône.</p></section><p class="sous">Les patients se saisissent uniquement dans l’appli installée : Safari a sa propre mémoire, qui peut être vidée.</p><button type="button" class="btn clair" data-a="exemple">Voir un exemple avec des patients inventés</button>`;
@@ -348,7 +409,7 @@
       if (!ui.date) choisitJour();
       if ((vue === 'live' || vue === 'resume') && !cabDuJour(ui.date)) vue = 'prep';
       if (vue === 'form' && !ui.form) vue = 'prep';
-      $app.innerHTML = ({ prep: vuePrep, form: vueForm, live: vueLive, resume: vueResume, carnet: vueCarnet, reglages: vueReglages }[vue] || vuePrep)();
+      $app.innerHTML = ({ prep: vuePrep, histo: vueHisto, jour: vueJour, form: vueForm, live: vueLive, resume: vueResume, carnet: vueCarnet, reglages: vueReglages }[vue] || vuePrep)();
     }
     $app.querySelectorAll('.champ textarea').forEach(agrandit);
     const bas = $app.querySelector('.bas');
@@ -416,6 +477,7 @@
     },
     adresse: (d) => { ui.form.adresse = d.v; rendu(); },
     seg: (d) => {
+      if (d.champ === 'passage' && d.v === 'd' && ui.form.passage !== 'd') for (const s of ui.form.soins) { s.m = true; s.a = true; }
       if (d.champ === 'gps') { change(() => { etat.reglages.gps = d.v; }); return; }
       ui.form[d.champ] = d.v; ui.form.erreur = ''; rendu();
     },
@@ -424,7 +486,7 @@
     retire: (d) => { const p = patient(d.id), q = `${p.nom} : pas ${nomRelatif(ui.date)} ${nomSlot(ui.slot)}`; ui.form = null; avecAnnulation(q, () => C.retire(etat, ui.date, p.cab, ui.slot, [p.id]), recule); },
     supprime: async (d) => {
       const p = patient(d.id);
-      const r = await demande(`Supprimer ${p.nom} ?`, '<p>La fiche et ses notes sont effacées du carnet, pour tous les jours.</p>', [['oui', 'Supprimer', 'rouge'], ['', 'Annuler', 'clair']]);
+      const r = await demande(`Supprimer ${p.nom} ?`, '<p>La fiche quitte le carnet et les prochaines tournées. Les passages déjà faits restent dans l’historique.</p>', [['oui', 'Supprimer', 'rouge'], ['', 'Annuler', 'clair']]);
       if (r === 'oui') { ui.form = null; avecAnnulation(`${p.nom} : supprimé du carnet`, () => C.supprimePatient(etat, p.id), recule); }
     },
     position: (d, el) => {
@@ -439,7 +501,7 @@
       await demande(`Tournée de ${C.nomJour(ui.date)} prête`, `<p>${pluriel(liste('m').length, 'passage')} le matin, ${liste('a').length} l’après-midi. Ce jour-là, l’appli s’ouvrira directement dessus.</p>${sans.length ? `<p class="erreur">Sans adresse : ${h(sans.map((p) => p.nom).join(', '))}</p>` : ''}`, [['', 'C’est bon']]);
     },
     commence: () => { const c = cabJour(); figeOrdre(); C.assureTour(etat, ui.date, c).prete = true; sauve(); ui.note = null; va('live'); },
-    coche: (d) => change(() => { const { d: dj, bl, i } = contexteLive(); if (dj.faits[d.id]) delete dj.faits[d.id]; else dj.faits[d.id] = Date.now(); dj.pos = bl[i].cle; dj.fini = false; ui.note = null; }),
+    coche: (d) => change(() => { const { cab, d: dj, bl, i } = contexteLive(); C.coche(etat, ui.date, cab.id, ui.slot, d.id, !dj.faits[d.id]); dj.pos = bl[i].cle; dj.fini = false; ui.note = null; }),
     note: (d) => { ui.note = d.id; rendu(); document.getElementById('note').focus(); },
     rapide: (d) => change(() => {
       const { t, d: dj, bl, i } = contexteLive(), l = lignesNote(t.notes[d.id]);
@@ -485,6 +547,51 @@
       if (!navigator.share) { copie(txt); return; }
       try { await navigator.share({ text: txt }); } catch (e) { if (e.name !== 'AbortError') copie(txt); }
     },
+    soin: (d) => {
+      const l = ui.form.soins, i = l.findIndex((s) => s.n === d.v);
+      if (i < 0) l.push({ n: d.v, m: true, a: true }); else l.splice(i, 1);
+      rendu();
+    },
+    'soin-quand': (d) => {
+      const s = ui.form.soins[+d.i], autre = d.s === 'm' ? 'a' : 'm';
+      s[d.s] = !s[d.s]; if (!s[d.s] && !s[autre]) s[autre] = true;   // un soin garde toujours au moins un passage
+      rendu();
+    },
+    'autre-soin': async () => {
+      const n = await demandeSoin(); if (!n) return;
+      if (!ui.form.soins.some((s) => s.n === n)) ui.form.soins.push({ n, m: true, a: true });
+      rendu();
+    },
+    histo: () => { ui.mois = auj().slice(0, 7); ui.hcab = ''; va('histo'); },
+    mois: (d) => { ui.mois = moisDecale(ui.mois, +d.v); rendu(); },
+    'cab-histo': (d) => { ui.hcab = d.v; rendu(); },
+    'ouvre-jour': (d) => { ui.jour = d.k; ui.jslot = 'm'; ui.jedit = false; if (!ligneJour('m').length) ui.jslot = 'a'; va('jour'); },
+    'voir-jour': () => { ui.jour = `${ui.date}|${cabJour()}`; ui.jslot = ui.slot; ui.jedit = false; va('jour'); },
+    'jour-slot': (d) => { ui.jslot = d.v; rendu(); },
+    'jour-edite': () => { ui.jedit = !ui.jedit; rendu(); },
+    'jour-coche': (d) => change(() => { const r = ligneJour()[+d.i]; r[2] = r[2] ? 0 : 1; }),
+    'jour-tout': () => avecAnnulation('Tout est coché', () => { for (const s of C.SLOTS) ligneJour(s).forEach((r) => { r[2] = 1; }); }),
+    'jour-soins': async (d) => {
+      const r = ligneJour()[+d.i], choisis = await choisitSoins(etat.hist.f[r[0]][0], etat.hist.s[r[1]]);
+      if (choisis) change(() => { r[1] = C.rangDans(etat.hist.s, choisis); });
+    },
+    'jour-ajoute': () => {
+      const cab = ui.jour.slice(11), noms = etat.patients.filter((p) => p.cab === cab);
+      fenetre(`<h2>Ajouter un passage</h2><p>${h(C.maj(C.jourLong(ui.jour.slice(0, 10))))}, ${nomSlot(ui.jslot)}</p><div class="champ"><label for="aj-nom">Nom du patient</label><input id="aj-nom" list="aj-liste" autocomplete="off" autocorrect="off" spellcheck="false"><datalist id="aj-liste">${noms.map((p) => `<option value="${h(p.nom)}">`).join('')}</datalist></div><p class="erreur" id="aj-err" role="alert"></p><div class="actions"><button type="button" class="btn" data-a="jour-ajoute-ok">Ajouter</button><button type="button" class="btn clair" data-a="ferme">Annuler</button></div>`);
+    },
+    'jour-ajoute-ok': () => {
+      const nom = document.getElementById('aj-nom').value.trim().replace(/\s+/g, ' ').slice(0, 80);
+      if (!nom) { document.getElementById('aj-err').textContent = 'Il manque le nom.'; return; }
+      const p = etat.patients.find((x) => x.cab === ui.jour.slice(11) && C.norm(x.nom) === C.norm(nom));
+      ferme();
+      change(() => ligneJour().push([C.rangDans(etat.hist.f, p ? [p.nom, p.adresse, p.etage] : [nom, '', '']), C.rangDans(etat.hist.s, p ? p.soins.map((s) => s.n) : []), 1]));
+      toast(`${p ? p.nom : nom} : passage ajouté`);
+    },
+    'jour-supprime': async () => {
+      const r = await demande('Supprimer cette journée ?', '<p>À utiliser si la tournée n’a pas été faite. Elle ne comptera plus dans l’historique.</p>', [['oui', 'Supprimer', 'rouge'], ['', 'Annuler', 'clair']]);
+      if (r === 'oui') avecAnnulation('Journée supprimée de l’historique', () => { delete etat.hist.j[ui.jour]; }, recule);
+    },
+    'jour-direct': () => { const [d, c] = ui.jour.split('|'); ui.date = d; etat.choix[d] = c; ui.slot = ui.jslot; sauve(); accueil(); },
     carnet: () => { const c = cabDuJour(ui.date); ui.carnet = c ? c.id : etat.cabinets[0].id; ui.q = ''; va('carnet'); },
     'cab-carnet': (d) => { ui.carnet = d.v; rendu(); },
     reglages: () => va('reglages'),
@@ -499,7 +606,7 @@
     },
     'supprime-cabinet': async (d) => {
       const c = cabinet(d.v);
-      const r = await demande(`Supprimer ${c.nom} ?`, '<p>Le cabinet, ses patients, ses tournées et ses notes sont effacés de cet appareil.</p>', [['oui', 'Supprimer', 'rouge'], ['', 'Annuler', 'clair']]);
+      const r = await demande(`Supprimer ${c.nom} ?`, '<p>Le cabinet, ses patients, ses notes et tout son historique sont effacés de cet appareil.</p>', [['oui', 'Supprimer', 'rouge'], ['', 'Annuler', 'clair']]);
       if (r === 'oui') avecAnnulation(`Cabinet ${c.nom} supprimé`, () => C.supprimeCabinet(etat, c.id));
     },
     sauvegarder: fenetreSauvegarde, restaurer: choisitFichier,
@@ -546,7 +653,7 @@
       }
       if (c.dataset.champ === 'adresse') document.getElementById('s-adresse').innerHTML = suggAdresses(ui.form);
     } else if (i === 'cherche') { ui.q = c.value; document.getElementById('carnet').innerHTML = listeCarnet(); } else if (i === 'edition') ui.edition = c.value;
-    else if (i === 'rapides') { etat.reglages.rapides = [...new Set(c.value.split('\n').map((x) => x.trim().slice(0, 60)).filter(Boolean))].slice(0, 8); sauve(); } else if (i === 'note') {
+    else if (i === 'lsoins') { etat.reglages.soins = [...new Set(c.value.split('\n').map((x) => x.trim().slice(0, 40)).filter(Boolean))].slice(0, 20); sauve(); } else if (i === 'rapides') { etat.reglages.rapides = [...new Set(c.value.split('\n').map((x) => x.trim().slice(0, 60)).filter(Boolean))].slice(0, 8); sauve(); } else if (i === 'note') {
       const { t } = contexteLive();
       if (c.value.trim()) t.notes[c.dataset.id] = c.value; else delete t.notes[c.dataset.id];
       sauve();
@@ -633,6 +740,7 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { if (vue === 'resume') gardeEdition(); return; }
     if (vue === 'resume' && ui.edition === null) rendu();
+    if (jourAffiche !== auj() && C.archive(etat, auj())) sauve(false);
     if (jourAffiche !== auj() && vue !== 'form') { choisitJour(); accueil(); }
     if (maj) maj.update().catch(() => {});
   });

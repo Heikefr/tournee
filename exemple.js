@@ -12,9 +12,10 @@ const Exemple = (auj) => {
     + 'Poireau Brocoli Artichaut Épinard Fenouil Céleri Concombre Poivron Tomate Aubergine Betterave Laitue Endive Cresson Persil Basilic Thym Romarin Sauge Menthe Ciboulette Coriandre Safran Vanille Cannelle '
     + 'Muscade Paprika Curcuma Gingembre Réglisse Caramel Nougat Praline Meringue Biscuit Gaufre Brioche Crêpe Croissant Chouquette Macaron').split(' ');
   const etages = ['rdc', '1er étage', '2e étage', '2e étage', '3e étage', '4e étage', '5e étage', '6e étage', '7e étage'];
+  const melange = [['Insuline', 'Médicaments'], ['Pansement'], ['Gouttes yeux'], ['Prise de sang'], ['Toilette'], ['Médicaments'], ['Insuline'], ['Injection']];
   let n = 0;
   const ajoute = (cab, adresse, etage, m, a, plus) => {
-    const p = { id: `exp${n}`, cab, nom: `${n % 5 < 3 ? 'Mme' : 'M.'} ${noms[n % noms.length]}`, adresse, etage: etage || '', avant: '', m, a, duree: 'toujours', du: debut, au: null, savoir: '', ...plus };
+    const p = { id: `exp${n}`, cab, nom: `${n % 5 < 3 ? 'Mme' : 'M.'} ${noms[n % noms.length]}`, adresse, etage: etage || '', avant: '', m, a, duree: 'toujours', du: debut, au: null, savoir: '', soins: melange[n % melange.length].map((x) => ({ n: x, m, a })), ...plus };
     n++; e.patients.push(p); return p;
   };
   const immeubles = [['12 allée des Nuages', 4], ['3 allée des Nuages', 6], ['8 impasse de la Lune', 1], ['27 avenue des Comètes', 9], ['41 rue du Soleil', 1], ['5 rue du Tonnerre', 7],
@@ -37,11 +38,21 @@ const Exemple = (auj) => {
   Coeur.poseListe(e, hier, 'exc2', 'a', aprem);
   const t = Coeur.assureTour(e, hier, 'exc2');
   t.prete = true;
-  for (const s of Coeur.SLOTS) { t[s].fini = true; for (const x of t[s].liste) t[s].faits[x] = 1; }
-  delete t.m.faits[groupeB[10].id];
+  for (const s of Coeur.SLOTS) { t[s].fini = true; for (const x of t[s].liste) Coeur.coche(e, hier, 'exc2', s, x, true); }
+  Coeur.coche(e, hier, 'exc2', 'm', groupeB[10].id, false);
   t.notes[groupeB[4].id] = 'Médicaments à chercher';
   t.notes[groupeB[6].id] = 'Ordonnance à refaire';
+  // Quelques journées plus anciennes, pour remplir l'historique.
+  [[2, 'exc2'], [5, 'exc1'], [6, 'exc1'], [8, 'exc3'], [9, 'exc3'], [27, 'exc2'], [28, 'exc1']].forEach(([recul, cab]) => {
+    const d = Coeur.plusJours(auj, -recul);
+    e.choix[d] = cab;
+    for (const s of Coeur.SLOTS) {
+      Coeur.poseListe(e, d, cab, s, Coeur.listeDe(e, d, cab, s).map((p) => p.id));
+      Coeur.listeDe(e, d, cab, s).forEach((p, i) => { if (recul !== 2 || i !== 4) Coeur.coche(e, d, cab, s, p.id, true); });
+    }
+  });
   e.choix[hier] = 'exc2'; e.choix[auj] = 'exc2'; e.choix[demain] = 'exc2';
+  Coeur.archive(e, auj);
   return e;
 };
 if (typeof module !== 'undefined') module.exports = Exemple;

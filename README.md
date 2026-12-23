@@ -1,6 +1,6 @@
 # Tournée
 
-Appli web pour préparer une tournée de visites à domicile : choix du cabinet, ordre des adresses par glisser-déposer, suivi pendant la tournée, résumé du soir.
+Appli web pour préparer une tournée de visites à domicile : choix du cabinet, ordre des adresses par glisser-déposer, suivi pendant la tournée, résumé du soir, historique des passages.
 
 **Ce dépôt ne contient que le code.** Les données saisies restent uniquement sur l'appareil. Ne jamais déposer ici une sauvegarde (`tournee-sauvegarde-….json`), une liste ou une capture d'écran avec de vraies données.
 
