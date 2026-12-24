@@ -154,9 +154,16 @@ h1{font-size:clamp(23px,6.6vw,29px);line-height:1.17;font-weight:800;letter-spac
 .gps span{height:36px;padding:0 13px 0 11px;border-radius:12px;background:#fff;color:var(--vert-f);font-size:15px;font-weight:700;display:flex;align-items:center;gap:6px}
 .gps svg{width:16px;height:16px}
 .second .gps span{color:#46368F}
-.visite{padding:0 6px 0 2px}
-.visite+.visite{box-shadow:0 -1px 0 #E3EDEB}
-.visite .haut{display:flex;align-items:center;min-height:62px}
+.visite{position:relative;overflow:hidden;background:#fff}
+.visite[data-balaie],.visite[data-balaie] .haut,.visite[data-balaie] .haut *{touch-action:pan-y pinch-zoom}
+.fondfait{position:absolute;inset:0;display:none;align-items:center;gap:8px;padding:0 20px;background:var(--vert-p);color:var(--vert-f);font-size:16px;font-weight:700}
+.balaie .fondfait{display:flex}.balaie.versg .fondfait{justify-content:flex-end}
+.balaie.assez .fondfait{background:var(--vert);color:#fff}
+.balaie,.balaie *{-webkit-user-select:none;user-select:none}
+.faits .pli{width:100%;padding:0 14px}
+.visite+.visite,.faits .visite{border-top:1px solid #E3EDEB}
+.visite .haut{position:relative;display:flex;align-items:center;min-height:62px;padding:0 6px 0 10px;background:#fff}
+.visite.faite .haut{padding-left:2px}
 .visite .coche{width:48px;height:52px;display:flex;align-items:center;justify-content:center;flex:none}
 .visite .txt{flex:1;min-width:0;min-height:60px;padding:8px 0 8px 4px;text-align:left}
 .visite .nom small{font-size:14px;font-weight:400;color:var(--gris)}
@@ -166,7 +173,7 @@ h1{font-size:clamp(23px,6.6vw,29px);line-height:1.17;font-weight:800;letter-spac
 .visite.faite .nom{font-weight:600}
 .visite.faite .det.fort{font-weight:400}
 .visite .note{padding:0 8px 14px 12px;display:flex;flex-direction:column;gap:8px}
-.visite .appel{width:44px;height:52px;display:flex;align-items:center;justify-content:center;color:var(--vert);flex:none}
+.visite .appel{-webkit-touch-callout:none;-webkit-user-drag:none;width:44px;height:52px;display:flex;align-items:center;justify-content:center;color:var(--vert);flex:none}
 .visite .noter{min-width:52px;height:52px;padding:0 6px;color:var(--vert);font-size:14px;font-weight:700;flex:none}
 .visite .apercu{display:block;margin-top:3px;font-size:14px;line-height:19px;color:#5E4700;font-weight:600;overflow-wrap:anywhere}
 

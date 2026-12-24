@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  const VERSION = '1.2.0';
+  const VERSION = '1.3.0';
   const CLE = 'tournee.v1', CLE_EX = 'tournee.exemple', CLE_MODE = 'tournee.mode', CLE_VUE = 'tournee.vue';
   const $app = document.getElementById('app'), $toast = document.getElementById('toast'), $dlg = document.getElementById('dialogue');
   const C = Coeur;
@@ -289,7 +289,7 @@
     return { cab, t, d, l, bl, i, suivant };
   };
   const arretDe = (bl, idp) => bl.findIndex((b) => b.patients.some((p) => p.id === idp));
-  const versArret = (n) => { const b = $app.querySelector(`[data-n="${n}"]`); if (b) b.scrollIntoView({ block: 'start' }); };
+  const versArret = (n) => { const b = [...$app.querySelectorAll('[data-n]')].find((x) => +x.dataset.n >= n); if (b) b.scrollIntoView({ block: 'start' }); };
   const nbNotes = (t) => Object.values(t.notes).filter((x) => x.trim()).length;
   const lignesNote = (x) => String(x || '').split('\n').map((s) => s.trim()).filter(Boolean);
   /* Simple rappel : l'appli ne décide rien, les transmissions font foi. */
@@ -306,22 +306,26 @@
       const fait = !!d.faits[p.id], ouverte = ui.note === p.id, note = t.notes[p.pid] || '', nom = `${p.nom}${p.quand === 'i' ? ', midi' : ''}`;
       const soins = C.phraseSoins(C.soinsFaits(etat, d, p)), rythme = rappelRythme(p), num = p.tel.replace(/[^\d+]/g, '');
       const marques = [p.quand === 'i' ? '<span class="tag v">midi</span>' : '', p.avant && p.quand === C.MOMENTS.find((q) => p[q]) ? `<span class="tag h">avant ${C.heure(p.avant)}</span>` : '', C.dernierPassage(p, ui.date) ? '<span class="tag d">dernier jour</span>' : ''].join('');
-      return `<div class="visite ${fait ? 'faite' : ''}"><div class="haut"><button type="button" class="coche" data-a="coche" data-id="${p.id}" aria-pressed="${fait}" aria-label="${h(nom)} : ${fait ? 'fait' : 'marquer comme fait'}">${fait ? I.fait : I.afaire}</button>
+      return `<div class="visite ${fait ? 'faite' : ''}" ${fait ? '' : `data-balaie="${p.id}"`}>${fait ? '' : `<div class="fondfait" aria-hidden="true">${I.ok}<span>Fait</span></div>`}<div class="haut">${fait ? `<button type="button" class="coche" data-a="remettre" data-id="${p.id}" aria-label="Remettre ${h(nom)} dans la liste">${I.fait}</button>` : ''}
         <button type="button" class="txt" data-a="corrige" data-id="${p.id}"><span class="nom">${h(p.nom)} ${p.etage ? `<small>${h(p.etage)}</small> ` : ''}${marques}</span>${soins ? `<span class="det fort">${h(soins)}</span>` : ''}${rythme ? `<span class="det">${h(rythme)}</span>` : ''}${p.savoir ? `<span class="savoir">${h(p.savoir)}</span>` : ''}${!ouverte && note.trim() ? `<span class="apercu">${h(lignesNote(note).join(' ; '))}</span>` : ''}</button>
-        ${num.length > 2 ? `<a class="appel" href="tel:${num}" aria-label="Appeler ${h(p.nom)}">${I.tel}</a>` : ''}<button type="button" class="noter" data-a="note" data-id="${p.id}" aria-expanded="${ouverte}" aria-label="${ouverte ? 'Fermer la note de' : 'Noter pour'} ${h(nom)}">${ouverte ? 'OK' : note.trim() ? 'Note' : 'Noter'}</button></div>
+        ${num.length > 2 ? `<a class="appel" href="tel:${num}" draggable="false" aria-label="Appeler ${h(p.nom)}">${I.tel}</a>` : ''}<button type="button" class="noter" data-a="note" data-id="${p.id}" aria-expanded="${ouverte}" aria-label="${ouverte ? 'Fermer la note de' : 'Noter pour'} ${h(nom)}">${ouverte ? 'OK' : note.trim() ? 'Note' : 'Noter'}</button></div>
         ${ouverte ? `<div class="note"><div class="champ"><label for="note">Note pour demain</label><textarea id="note" data-i="note" data-id="${p.pid}" rows="1" placeholder="Rien de particulier">${h(note)}</textarea></div><div class="puces">${etat.reglages.rapides.map((r) => `<button type="button" class="puce" data-a="rapide" data-id="${p.pid}" data-v="${h(r)}" aria-pressed="${lignesNote(note).includes(r)}">${h(r)}</button>`).join('')}</div></div>` : ''}</div>`;
     };
     const corps = bl.map((b, j) => {
-      const second = estSecond(bl, j);
-      return `<section class="bloc arret" data-n="${j}">${b.sans ? '' : `<div class="lieu ${second ? 'second' : ''}"><h2>${h(b.adresse)}${second ? ', 2e passage' : ''}</h2><button type="button" class="gps" data-a="gps" data-v="${j}" aria-label="Itinéraire vers ${h(b.adresse)} avec ${gps}"><span>${I.gps}GPS</span></button></div>`}${b.patients.map(ligne).join('')}</section>`;
+      const second = estSecond(bl, j), reste = b.patients.filter((p) => !d.faits[p.id]);
+      if (!reste.length) return '';
+      return `<section class="bloc arret" data-n="${j}">${b.sans ? '' : `<div class="lieu ${second ? 'second' : ''}"><h2>${h(b.adresse)}${second ? ', 2e passage' : ''}</h2><button type="button" class="gps" data-a="gps" data-v="${j}" aria-label="Itinéraire vers ${h(b.adresse)} avec ${gps}"><span>${I.gps}GPS</span></button></div>`}${reste.map(ligne).join('')}</section>`;
     }).join('');
+    // Les validés quittent la liste. On les retrouve ici, le dernier en premier, pour corriger ou remettre.
+    const passes = l.filter((p) => d.faits[p.id]).sort((a, b) => d.faits[b.id] - d.faits[a.id]);
+    const bloc = passes.length ? `<section class="bloc faits"><button type="button" class="pli" data-a="voir-faits" aria-expanded="${!!ui.faits}"><span><span class="nom">${pluriel(faits, 'fait')}</span><span class="det">${ui.faits ? 'Toucher la coche pour remettre dans la liste' : 'Voir ou corriger'}</span></span>${ui.faits ? I.haut : I.bas}</button>${ui.faits ? passes.map(ligne).join('') : ''}</section>` : '';
     const s = bl[suivant], fini = `Terminer ${ui.slot === 'm' ? 'matin et midi' : 'le soir'}`;
     const nomArret = (b) => b.adresse || `${b.patients[0].nom}${b.patients.length > 1 ? ` et ${pluriel(b.patients.length - 1, 'autre')}` : ''}`;
     const bas = s && bl.length > 1 ? `<div class="suite"><span>${i < 0 ? 'Commencer par' : 'Ensuite'}</span><b>${h(nomArret(s))}${estSecond(bl, suivant) ? ', 2e passage' : ''}</b></div><div><button type="button" class="btn" data-a="suivant" data-v="${suivant}">${s.adresse ? `${I.gps}Y aller avec ${gps}` : 'Voir la suite'}</button></div>`
       : `<div class="suite"><span>${faits === l.length ? 'Tout est fait' : 'Avancement'}</span><b>${faits} sur ${l.length}</b></div><div><button type="button" class="btn ${faits === l.length ? '' : 'clair large'}" data-a="termine">${fini}</button></div>`;
     return `${enteteExemple()}<div class="barre"><button type="button" class="retour" data-a="recule">${I.retour}Liste</button><button type="button" class="pastille" data-a="resume">Résumé${n ? ` · ${pluriel(n, 'note')}` : ''}</button></div>
       <header class="entre"><h1>${TOURNEES[ui.slot]}</h1><span class="compte">${faits} ${faits > 1 ? 'faits' : 'fait'} sur ${l.length}</span></header>
-      <div class="visites">${corps}</div><footer class="bas">${bas}</footer>`;
+      ${faits ? '' : '<p class="sous">Balayer une ligne quand c’est fait.</p>'}<div class="visites">${corps}${bloc}</div><footer class="bas">${bas}</footer>`;
   };
   const ouvreGps = (p) => {
     const adr = C.adresseGps(p, (cabinet(p.cab) || {}).ville); if (!adr) return;
@@ -499,6 +503,12 @@
 
   /* ---------- Actions des boutons ---------- */
   const change = (f) => { f(); sauve(); rendu(); };
+  /* Valider un passage : enregistré tout de suite, annulable d'un geste. */
+  const valide = (idp, soins) => {
+    const { cab, d, bl, l } = contexteLive(), p = l.find((x) => x.id === idp), date = ui.date, slot = ui.slot;
+    C.coche(etat, date, cab.id, slot, idp, true, soins); d.pos = bl[arretDe(bl, idp)].cle; d.fini = false; if (ui.note === idp) ui.note = null; sauve();
+    toast(`${p.nom}${p.quand === 'i' ? ', midi' : ''} : fait`, { t: 'Annuler', f: () => change(() => C.coche(etat, date, cab.id, slot, idp, false)) });
+  };
   const cabJour = () => cabDuJour(ui.date).id;
   const figeOrdre = () => { const c = cabJour(); for (const s of C.SLOTS) C.poseListe(etat, ui.date, c, s, C.listeDe(etat, ui.date, c, s).map((p) => p.id)); };
   const A = {
@@ -558,15 +568,15 @@
       const sans = [...new Set(C.SLOTS.flatMap((s) => liste(s)).filter((p) => !p.adresse).map((p) => p.nom))], toutes = [...liste('m'), ...liste('a')].some((p) => p.adresse);
       await demande(`Tournée de ${C.nomJour(ui.date)} prête`, `<p>${pluriel(liste('m').length, 'passage')} matin et midi, ${liste('a').length} le soir. Ce jour-là, l’appli s’ouvrira directement dessus.</p>${sans.length && toutes ? `<p>Sans adresse, donc sans GPS : ${h(sans.join(', '))}</p>` : ''}`, [['', 'C’est bon']]);
     },
-    commence: () => { const c = cabJour(); figeOrdre(); C.assureTour(etat, ui.date, c).prete = true; sauve(); ui.note = null; va('live'); const { i } = contexteLive(); if (i > 0) versArret(i); },
-    // Rien ne bouge quand on coche : on peut en cocher plusieurs à la suite, à la pause.
-    coche: (d) => change(() => { const { cab, d: dj, bl } = contexteLive(); C.coche(etat, ui.date, cab.id, ui.slot, d.id, !dj.faits[d.id]); dj.pos = bl[arretDe(bl, d.id)].cle; dj.fini = false; }),
+    commence: () => { const c = cabJour(); figeOrdre(); C.assureTour(etat, ui.date, c).prete = true; sauve(); ui.note = null; ui.faits = false; va('live'); const { i } = contexteLive(); if (i > 0) versArret(i); },
+    'voir-faits': () => { ui.faits = !ui.faits; rendu(); },
+    remettre: (d) => { const { cab, d: dj, l } = contexteLive(); C.coche(etat, ui.date, cab.id, ui.slot, d.id, false); dj.fini = false; sauve(); rendu(); toast(`${l.find((p) => p.id === d.id).nom} : de nouveau à faire`); },
     corrige: async (d) => {
-      const { cab, d: dj, bl, l } = contexteLive(), p = l.find((x) => x.id === d.id), prevus = C.soinsDe(p);
+      const { cab, d: dj, l } = contexteLive(), p = l.find((x) => x.id === d.id), prevus = C.soinsDe(p);
       const r = await feuilleSoins(`${p.nom}${p.quand === 'i' ? ', midi' : ''}`, 'En vert, ce qui a été fait. Toucher pour changer.', C.soinsFaits(etat, dj, p), prevus, (x) => (x.length || !prevus.length ? 'C’est fait' : 'Rien à faire, retirer de la liste'));
       if (!r) return;
       if (!r.length && prevus.length) { avecAnnulation(`${p.nom} : pas de passage`, () => C.retire(etat, ui.date, cab.id, ui.slot, [p.id])); return; }
-      change(() => { C.coche(etat, ui.date, cab.id, ui.slot, p.id, true, r); dj.pos = bl[arretDe(bl, p.id)].cle; dj.fini = false; });
+      if (dj.faits[p.id]) change(() => C.coche(etat, ui.date, cab.id, ui.slot, p.id, true, r)); else { valide(p.id, r); rendu(); }
     },
     note: (d) => { ui.note = ui.note === d.id ? null : d.id; rendu(); if (ui.note) document.getElementById('note').focus(); },
     rapide: (d) => change(() => {
@@ -790,6 +800,46 @@
   document.addEventListener('pointerup', lache);
   document.addEventListener('pointercancel', lache);
   document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-drag]')) e.preventDefault(); });
+
+  /* ---------- Balayer une ligne pour la valider, vers la gauche ou la droite ---------- */
+  let balai = null, partent = 0, retard = null;   // « partent » : lignes en train de sortir ; « retard » : liste à redessiner dès que le doigt est levé
+  const redessine = () => { if (partent || balai || !retard) return; const el = retard; retard = null; if (vue === 'live' && el.isConnected) rendu(); };
+  document.addEventListener('pointerdown', (e) => {
+    const v = e.target.closest('[data-balaie]'); if (!v || balai || v.dataset.part || e.target.closest('.note') || (e.pointerType === 'mouse' && e.button)) return;
+    balai = { v, haut: v.querySelector('.haut'), id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: e.timeStamp, dx: 0, actif: false };
+  });
+  document.addEventListener('pointermove', (e) => {
+    const b = balai; if (!b || e.pointerId !== b.id) return;
+    const dx = e.clientX - b.x0, dy = e.clientY - b.y0;
+    if (!b.actif) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) { balai = null; setTimeout(redessine, 60); return; }   // c'est un défilement
+      if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
+      b.actif = true; b.v.classList.add('balaie'); try { b.v.setPointerCapture(e.pointerId); } catch { /* sans conséquence */ }
+    }
+    e.preventDefault(); b.dx = dx;
+    b.haut.style.transform = `translateX(${dx}px)`; b.v.classList.toggle('versg', dx < 0); b.v.classList.toggle('assez', Math.abs(dx) >= 90);
+  }, { passive: false });
+  const finBalai = (e) => {
+    const b = balai; if (!b || e.pointerId !== b.id) return;
+    balai = null; if (!b.actif) { setTimeout(redessine, 60); return; }   // un simple appui : le clic passe d'abord
+    glisse.ignore = true; setTimeout(() => { glisse.ignore = false; }, 80);
+    const loin = Math.abs(b.dx), vite = loin > 50 && loin / Math.max(1, e.timeStamp - b.t0) > 0.6;
+    b.haut.style.transition = 'transform .16s ease-out';
+    if (e.type !== 'pointerup' || (loin < 90 && !vite) || !b.v.isConnected) {
+      b.haut.style.transform = ''; setTimeout(() => { b.haut.style.transition = ''; b.v.classList.remove('balaie', 'versg', 'assez'); redessine(); }, 170); return;
+    }
+    valide(b.v.dataset.balaie);
+    // La ligne sort, puis sa place se referme ; tout le bloc si c'était la dernière de l'adresse.
+    b.v.dataset.part = '1'; b.v.classList.add('assez'); b.haut.style.transform = `translateX(${b.dx < 0 ? '-' : ''}105%)`; partent++;
+    const bloc = b.v.closest('.bloc'), ferme1 = [...bloc.querySelectorAll('[data-balaie]')].every((x) => x.dataset.part) ? bloc : b.v;
+    setTimeout(() => {
+      ferme1.style.height = `${ferme1.offsetHeight}px`; ferme1.style.overflow = 'hidden'; void ferme1.offsetHeight;
+      ferme1.style.transition = 'height .14s ease-out, opacity .14s'; ferme1.style.height = '0px'; ferme1.style.opacity = '0';
+      setTimeout(() => { partent--; retard = b.v; redessine(); }, 150);
+    }, 150);
+  };
+  document.addEventListener('pointerup', finBalai);
+  document.addEventListener('pointercancel', finBalai);
 
   /* ---------- Démarrage ---------- */
   if (C.purge(etat, auj())) sauve(false);
